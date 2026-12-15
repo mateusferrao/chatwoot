@@ -1,36 +1,47 @@
 # Runs inside the core EventDispatcherJob, after the core listeners (AsyncDispatcherExtension).
 # Its errors are reported and never leave the handlers: Sidekiq would retry the job and every core
-# listener would run again (notifications, webhooks, reporting events), in every account.
+# listener would run again (notifications, webhooks, reporting events), in every account. Without
+# that retry, a conversation left half routed on the team bot goes to humans instead.
 class AutomatoAgents::EventListener < BaseListener
   def message_created(event)
     message = event.data[:message]
     return if message.private?
 
-    report_failures(message) do
-      if message.incoming?
-        route_incoming(message.conversation)
-      elsif human_reply_candidate?(message)
-        pause_agent(message)
-      end
+    if message.incoming?
+      route_incoming(message.conversation)
+    elsif human_reply_candidate?(message)
+      pause_agent(message)
     end
+  rescue StandardError => e
+    report_failure(e, message)
+    hand_back_to_humans(message)
   end
 
   # Resolving ends the pause, so the agent answers the conversation when it is reopened.
   def conversation_resolved(event)
     conversation = event.data[:conversation]
 
-    report_failures(conversation) do
-      AutomatoAgents::ConversationState.paused.find_by(conversation_id: conversation.id)&.activate!
-    end
+    AutomatoAgents::ConversationState.paused.find_by(conversation_id: conversation.id)&.activate!
+  rescue StandardError => e
+    report_failure(e, conversation)
   end
 
   private
 
-  def report_failures(record)
-    yield
+  # No I/O here, so reporting cannot fail too: the account goes to the tracker only when loaded.
+  def report_failure(error, record)
+    Rails.logger.error("[AutomatoAgents] event listener failed for account=#{record.account_id}: #{error.class}")
+    ChatwootExceptionTracker.new(error, account: record.association(:account).target).capture_exception
+  end
+
+  # Best effort after a failure: a conversation still pending on a team bot (e.g. assigned but its
+  # turn not scheduled, or paused but not handed off) would otherwise wait unseen until the
+  # customer writes again.
+  def hand_back_to_humans(message)
+    conversation = Conversation.find_by(id: message.conversation_id)
+    conversation.bot_handoff! if conversation&.pending? && automato_bot_assigned?(conversation)
   rescue StandardError => e
-    Rails.logger.error("[AutomatoAgents] event listener failed for account=#{record.account_id}: #{e.class}")
-    ChatwootExceptionTracker.new(e, account: record.account).capture_exception
+    report_failure(e, message)
   end
 
   def route_incoming(conversation)

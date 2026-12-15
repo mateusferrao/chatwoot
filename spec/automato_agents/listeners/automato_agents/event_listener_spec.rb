@@ -338,7 +338,6 @@ RSpec.describe AutomatoAgents::EventListener do
       expect(message_listeners).not_to be_empty
       expect(message_listeners).to all(have_received(:message_created).once)
       expect(ChatwootExceptionTracker).to have_received(:new).with(an_instance_of(ActiveRecord::StatementInvalid), account: account)
-      expect(EventDispatcherJob).not_to have_been_enqueued
     end
 
     it 'reports an error of the resolution handler without failing the event dispatcher job' do
@@ -349,6 +348,45 @@ RSpec.describe AutomatoAgents::EventListener do
       end.not_to raise_error
 
       expect(ChatwootExceptionTracker).to have_received(:new).with(an_instance_of(ActiveRecord::StatementInvalid), account: account)
+    end
+
+    it 'hands to humans a conversation taken by the team bot whose turn could not be scheduled' do
+      conversation.bot_handoff!
+      conversation.resolved!
+      allow(AutomatoAgents::TurnScheduler).to receive(:schedule).and_raise(Redis::CannotConnectError)
+
+      deliver_message(message_type: :incoming)
+
+      expect_handed_off
+      expect(ChatwootExceptionTracker).to have_received(:new).with(an_instance_of(Redis::CannotConnectError), account: anything)
+    end
+
+    it 'hands to humans a conversation paused by a human reply whose handoff failed' do
+      human = create(:user, account: account)
+      allow(AutomatoAgents::Conversations::PauseService).to receive(:new).and_wrap_original do |original, **arguments|
+        allow(arguments[:conversation]).to receive(:bot_handoff!).and_raise(ActiveRecord::Deadlocked)
+        original.call(**arguments)
+      end
+
+      deliver_message(message_type: :outgoing, sender: human, content: 'Oi, aqui é a Ana')
+
+      expect(AutomatoAgents::ConversationState.find_by(conversation_id: conversation.id)).to be_paused
+      expect(conversation.reload).to have_attributes(status: 'open', assignee_agent_bot_id: nil, ai_assignee: nil)
+      expect_no_turn_scheduled
+    end
+
+    it 'never raises, even when handing back to humans and loading the account fail too' do
+      message = Message.find(create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :incoming).id)
+      allow(AutomatoAgents::TurnScheduler).to receive(:schedule).and_raise(Redis::CannotConnectError)
+      allow(Conversation).to receive(:find_by).and_raise(ActiveRecord::ConnectionNotEstablished)
+      allow(Account).to receive(:find).and_raise(ActiveRecord::ConnectionNotEstablished)
+      allow(Account).to receive(:find_by).and_raise(ActiveRecord::ConnectionNotEstablished)
+
+      expect do
+        described_class.instance.message_created(Events::Base.new(Events::Types::MESSAGE_CREATED, Time.zone.now, message: message))
+      end.not_to raise_error
+
+      expect(ChatwootExceptionTracker).to have_received(:new).with(an_instance_of(ActiveRecord::ConnectionNotEstablished), account: nil)
     end
 
     it 'does not swallow interrupts' do
