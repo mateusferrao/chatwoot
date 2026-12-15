@@ -17,8 +17,10 @@
 #   3. Faz o merge da tag.
 #   4. Resolve sozinho os conflitos previstos:
 #        - caminhos em ops/upstream-sync/removed-paths.txt -> mantém removidos
-#        - caminhos em ops/upstream-sync/ours-paths.txt    -> mantém a versão do fork
+#        - caminhos em ops/upstream-sync/ours-paths.txt    -> mantém a versão do fork (arquivo inteiro)
 #        - caminhos em ops/upstream-sync/theirs-paths.txt  -> usa a versão do upstream
+#      Caminhos em ops/upstream-sync/shared-paths.txt (arquivos do upstream com poucas linhas
+#      do fork) NUNCA são resolvidos sozinhos: ficam em conflito para resolução manual.
 #   5. Se o upstream mexeu em db/schema.rb ou db/migrate (ou o db/schema.rb conflitou),
 #      regenera o db/schema.rb = schema do upstream + migrations do fork
 #      (ops/upstream-sync/fork-migrations.txt) num banco descartável e o confere com
@@ -85,8 +87,16 @@ cd "$repo_root"
 removed_list="ops/upstream-sync/removed-paths.txt"
 ours_list="ops/upstream-sync/ours-paths.txt"
 theirs_list="ops/upstream-sync/theirs-paths.txt"
+shared_list="ops/upstream-sync/shared-paths.txt"
 version_file="ops/UPSTREAM_VERSION"
 schema_file="db/schema.rb"
+
+for list_file in "$removed_list" "$ours_list" "$theirs_list" "$shared_list"; do
+  if [[ ! -f "$list_file" ]]; then
+    echo "Erro: lista $list_file não encontrada (crie-a, mesmo só com comentários)." >&2
+    exit 1
+  fi
+done
 
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "Erro: há alterações não commitadas. Faça commit ou stash antes." >&2
@@ -139,14 +149,28 @@ matches_list() {
   return 1
 }
 
+# Um caminho nas duas listas é tratado como compartilhado (resolução manual, o lado seguro).
+while IFS= read -r entry; do
+  if matches_list "$entry" "$ours_list"; then
+    echo "   AVISO: $entry está em shared-paths.txt e em ours-paths.txt; vale shared-paths.txt" \
+      "(conflito resolvido à mão). Tire-o de ours-paths.txt."
+  fi
+done < <(read_list "$shared_list")
+
 echo "==> Fazendo merge de $TAG..."
 git merge --no-ff --no-commit "$TAG" || true
 
 # 1) Conflitos previstos. O db/schema.rb é tratado na etapa do schema, mais abaixo.
+#    Arquivos compartilhados (shared-paths.txt) ficam em conflito de propósito: "--ours"
+#    descartaria TODAS as mudanças do upstream no arquivo, não só o trecho em conflito.
+shared_conflicts=()
 while IFS= read -r path; do
   [[ -z "$path" ]] && continue
   if [[ "$path" == "$schema_file" ]]; then
     continue
+  elif matches_list "$path" "$shared_list"; then
+    shared_conflicts+=("$path")
+    echo "   NÃO resolvido (compartilhado com o fork): $path  <- resolva à mão"
   elif matches_list "$path" "$removed_list"; then
     git rm -q -r --cached --ignore-unmatch -- "$path"
     rm -rf -- "$path"
@@ -192,6 +216,20 @@ if [[ -n "$remaining" ]]; then
   echo "!! Conflitos que precisam de resolução manual:"
   printf '   %s\n' $remaining
   echo
+  if [[ ${#shared_conflicts[@]} -gt 0 ]]; then
+    echo "!! Arquivos compartilhados (ops/upstream-sync/shared-paths.txt) em conflito:"
+    printf '   %s\n' "${shared_conflicts[@]}"
+    echo "   O upstream mudou o arquivo perto das linhas do fork (ou o apagou/renomeou)."
+    echo "   NÃO use 'git checkout --ours' (descartaria todas as mudanças do upstream no arquivo)."
+    echo "   Fique com a versão do upstream e reaplique as linhas do fork (descritas em shared-paths.txt):"
+    echo "   - arquivo com blocos <<<<<<< / >>>>>>>: junte os dois lados e apague os marcadores;"
+    echo "   - arquivo apagado/renomeado pelo upstream (sem marcadores): leve as linhas do fork para"
+    echo "     onde o upstream moveu o código, 'git rm' no caminho antigo e atualize shared-paths.txt."
+    echo "   Para comparar:"
+    echo "   git diff ${current_version} ${TAG} -- <arquivo>     (o que o upstream mudou)"
+    echo "   git diff ${current_version} HEAD -- <arquivo>       (o que o fork mudou)"
+    echo
+  fi
   if [[ "$schema_needed" == true ]]; then
     echo "!! O db/schema.rb também precisa ser regenerado. Depois de resolver os conflitos acima, rode:"
     echo "   ops/scripts/regenerate-fork-schema.sh ${TAG}"
@@ -253,6 +291,12 @@ elif [[ "$schema_needed" == true ]]; then
   echo "   ops/scripts/regenerate-fork-schema.sh ${TAG}   (e faça commit do db/schema.rb)"
   echo
 fi
+echo "-- Arquivos compartilhados com o fork que o upstream alterou (merge automático, sem conflito):"
+echo "   confira que as linhas do fork continuam lá e fazem sentido com a mudança do upstream."
+while IFS= read -r entry; do
+  git diff --name-only "$current_version" "$TAG" -- "$entry" | sed 's/^/   /' || true
+done < <(read_list "$shared_list")
+echo
 echo "-- Migrations novas (rodam no deploy via db:chatwoot_prepare):"
 git diff --name-only "$current_version" "$TAG" -- db/migrate | sed 's/^/   /' || true
 echo

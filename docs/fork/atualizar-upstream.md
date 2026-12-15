@@ -23,16 +23,29 @@ O script:
 1. Busca a tag no upstream e cria a branch `sync/upstream-v4.21.0`.
 2. Faz o merge. Conflitos previstos se resolvem sozinhos:
    - arquivos que removemos (`ops/upstream-sync/removed-paths.txt`) continuam removidos;
-   - arquivos que customizamos (`ops/upstream-sync/ours-paths.txt`) mantêm a versão do fork, e o script avisa para você revisar o que mudou no upstream;
+   - arquivos que o fork reescreveu por inteiro (`ops/upstream-sync/ours-paths.txt`, ex.: `.github/CODEOWNERS`) mantêm a versão do fork, e o script avisa para você revisar o que mudou no upstream;
+   - arquivos **compartilhados**, do upstream com poucas linhas do fork (`ops/upstream-sync/shared-paths.txt`, ex.: `config/routes.rb`, `config/application.rb`), **nunca** se resolvem sozinhos. Ver [Arquivos compartilhados com o fork](#arquivos-compartilhados-com-o-fork);
    - arquivos com ajuste **temporário** (`ops/upstream-sync/theirs-paths.txt`, ex.: `Gemfile.lock` com correções de segurança antecipadas) ficam com a versão do upstream. Depois rode `bundle exec bundle-audit check`; se o upstream já incorporou a correção, remova o item da lista.
 3. **Regenera o `db/schema.rb`** quando o upstream mexeu em `db/schema.rb` ou `db/migrate` (ou quando o `db/schema.rb` conflitou, o que acontece em quase toda versão nova). Ver [`db/schema.rb` e as tabelas do fork](#dbschemarb-e-as-tabelas-do-fork).
 4. Atualiza `ops/UPSTREAM_VERSION` e cria o commit.
-5. Imprime um **checklist**: `db/schema.rb` regenerado (revise o diff), migrations novas, mudanças no `.env.example`, workflows novos ou alterados, versões de Ruby/Node.
+5. Imprime um **checklist**: `db/schema.rb` regenerado (revise o diff), arquivos compartilhados que o upstream alterou (o merge foi automático: confira que as linhas do fork continuam lá), migrations novas, mudanças no `.env.example`, workflows novos ou alterados, versões de Ruby/Node.
 
 Saídas do script:
 - **0:** merge commitado na branch `sync/upstream-<tag>`.
-- **2:** sobrou conflito não previsto. O script lista os arquivos. Resolva e `git add`; se ele avisar que o `db/schema.rb` também precisa ser regenerado, rode `ops/scripts/regenerate-fork-schema.sh <tag>` depois de resolver o resto. Finalize com o commit sugerido.
+- **2:** sobrou conflito para resolver à mão (não previsto, ou num arquivo compartilhado). O script lista os arquivos e destaca os compartilhados. Resolva e `git add`; se ele avisar que o `db/schema.rb` também precisa ser regenerado, rode `ops/scripts/regenerate-fork-schema.sh <tag>` depois de resolver o resto. Finalize com o commit sugerido.
 - **3:** falhou ao regenerar o `db/schema.rb` (Postgres fora do ar, Ruby/gems da versão nova faltando...). O merge fica em andamento, sem commit. Corrija o ambiente, rode `ops/scripts/regenerate-fork-schema.sh <tag>` e faça o commit sugerido.
+
+## Arquivos compartilhados com o fork
+
+Alguns arquivos do upstream têm poucas linhas do fork (rotas do Super Admin em `config/routes.rb`, o `eager_load_paths` de `automato_agents/` em `config/application.rb`, os helpers do Super Admin). O upstream muda esses arquivos a cada release. Resolver um conflito neles com `git checkout --ours` ficaria com o arquivo **inteiro** do fork e descartaria **todas** as mudanças do upstream no arquivo (rotas novas, configs de boot), não só o trecho em conflito.
+
+Por isso eles ficam em [`ops/upstream-sync/shared-paths.txt`](../../ops/upstream-sync/shared-paths.txt), com um comentário dizendo quais linhas são do fork, e o sync:
+- **sem conflito:** deixa o merge do git juntar os dois lados e lista o arquivo no checklist, para você conferir que as linhas do fork continuam lá e combinam com a mudança do upstream;
+- **com conflito:** não resolve. Mantém os marcadores `<<<<<<<`/`>>>>>>>`, sai com código 2 e lista o arquivo em "Arquivos compartilhados ... em conflito". Em cada bloco, fique com a versão do upstream e reaplique as linhas do fork; compare com `git diff <versão-atual> <tag> -- <arquivo>` (o que o upstream mudou) e `git diff <versão-atual> HEAD -- <arquivo>` (o que o fork mudou). Depois `git add`, rode os testes e faça o commit sugerido.
+
+**Regra:** alterou algumas linhas de um arquivo do upstream? Registre em `shared-paths.txt`. Use `ours-paths.txt` só se o fork reescreveu o arquivo inteiro. Um arquivo não pode estar nas duas listas: se estiver, vale `shared-paths.txt` e o script avisa.
+
+Teste (leve, sem rede, roda em diretório temporário): `bash ops/scripts/tests/sync-upstream-source.test.sh`.
 
 ## `db/schema.rb` e as tabelas do fork
 

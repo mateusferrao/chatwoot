@@ -1,12 +1,10 @@
-# Arquivos do upstream que ALTERAMOS neste fork e cuja versão nossa deve
-# prevalecer em conflitos de merge com o upstream (o script resolve com "--ours").
+# Arquivos do upstream cujo conteúdo INTEIRO é do fork (o fork reescreveu o arquivo):
+# num conflito de merge a versão do fork prevalece (o script resolve com "--ours").
 # Revise o diff do upstream nesses arquivos mesmo assim: o script avisa.
+#
+# Só alterou algumas linhas de um arquivo do upstream? NÃO registre aqui: use
+# shared-paths.txt ("--ours" descartaria todas as mudanças do upstream no arquivo).
+# O db/schema.rb tem tratamento próprio (ver fork-migrations.txt).
+
+# CODEOWNERS reescrito: todo o repositório é revisado pelo mantenedor do fork
 .github/CODEOWNERS
-# Carrega automato_agents/ (camada de agentes) via eager_load_paths, como o enterprise/
-config/application.rb
-# Super Admin das equipes de agentes: namespace automato_agents (contas e equipes) no bloco super_admin
-config/routes.rb
-# Ícones de navegação das telas de agentes (automato_agents/account_settings e automato_agents/teams)
-app/helpers/super_admin/navigation_helper.rb
-# Atalho "criar" da barra de comandos aceita recurso com namespace (automato_agents/teams); sem isso toda página do Super Admin dá 500
-app/helpers/super_admin/command_bar_helper.rb
