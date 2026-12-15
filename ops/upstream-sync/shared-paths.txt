@@ -1,0 +1,23 @@
+# Arquivos do upstream COMPARTILHADOS com o fork: o arquivo é do upstream e o fork só
+# acrescentou ou trocou poucas linhas. Nunca vão para ours-paths.txt: "--ours" fica com o
+# arquivo INTEIRO do fork e descartaria todas as mudanças do upstream nele (rotas novas,
+# configs de boot...), não só o trecho em conflito.
+#
+# ops/scripts/sync-upstream.sh NÃO resolve conflitos nesses arquivos: deixa os marcadores
+# <<<<<<< / >>>>>>>, sai com código 2 e lista o arquivo para resolução manual (mantenha as
+# mudanças do upstream e reaplique as linhas do fork). Sem conflito, o merge do git já junta
+# os dois lados e o checklist lista o arquivo para conferência.
+#
+# Regra: alterou poucas linhas de um arquivo do upstream? Registre aqui, com um comentário
+# dizendo quais linhas são do fork. Só use ours-paths.txt se o fork for dono do arquivo inteiro.
+# Um caminho por linha. Diretórios terminam com "/". Linhas com "#" são comentários.
+
+# Carrega automato_agents/ (camada de agentes) via eager_load_paths, logo após as linhas do enterprise/
+config/application.rb
+# Super Admin das equipes de agentes: bloco "namespace :automato_agents" (contas e equipes) dentro de super_admin
+config/routes.rb
+# Ícones de navegação das telas de agentes ('automato_agents/account_settings' e 'automato_agents/teams' em NAV_ICONS)
+app/helpers/super_admin/navigation_helper.rb
+# create_commands: nome do recurso via display_resource_name e "tr('/', '_')" na rota (recurso com namespace,
+# automato_agents/teams); sem isso toda página do Super Admin dá 500
+app/helpers/super_admin/command_bar_helper.rb
