@@ -845,6 +845,10 @@ Rails.application.routes.draw do
       namespace :automato_agents do
         resources :account_settings, only: [:index, :new, :create, :show, :edit, :update]
         resources :teams
+        # versions are immutable: no edit, update nor destroy
+        resources :agent_versions, only: [:index, :show, :new, :create] do
+          post :restore, on: :member
+        end
       end
       resources :platform_banners
       resource :instance_status, only: [:show]

@@ -7,9 +7,11 @@ Rails.application.config.to_prepare do
 end
 
 # Automato fork: the agents layer safety net (AutomatoAgents::ReconcileJob). Registered here
-# instead of config/schedule.yml to keep the upstream file untouched. Its own source tag keeps
-# it out of the schedule.yml cleanup, and load_from_hash (without the bang) never destroys the
-# jobs of other sources: load_from_hash! would remove every schedule.yml job not in this hash.
+# instead of config/schedule.yml to keep the upstream file untouched. sidekiq-cron 2.4 only
+# knows the sources "schedule" and "dynamic" (Sidekiq::Cron::Job#initialize), so this job is
+# "dynamic": the schedule.yml reload (load_from_hash! with source "schedule") only removes
+# "schedule" jobs missing from that file and leaves it alone. load_from_hash, without the bang,
+# never destroys other jobs (load_from_hash! would remove every "schedule" job not in this hash).
 Rails.application.reloader.to_prepare do
   if Sidekiq.server?
     errors = Sidekiq::Cron::Job.load_from_hash(
@@ -19,8 +21,7 @@ Rails.application.reloader.to_prepare do
           'class' => 'AutomatoAgents::ReconcileJob',
           'queue' => 'scheduled_jobs'
         }
-      },
-      source: 'automato_agents'
+      }
     )
     Sidekiq.logger.error("Invalid automato_agents cron entries: #{errors}") if errors.present?
   end

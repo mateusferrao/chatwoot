@@ -6,7 +6,8 @@ module SuperAdmin::NavigationHelper
     'platform_apps' => 'i-lucide-blocks',
     'platform_banners' => 'i-lucide-megaphone',
     'automato_agents/account_settings' => 'i-lucide-brain-circuit',
-    'automato_agents/teams' => 'i-lucide-sparkles'
+    'automato_agents/teams' => 'i-lucide-sparkles',
+    'automato_agents/agent_versions' => 'i-lucide-history'
   }.freeze
 
   # Routed resources that are reached from other pages instead of the navigation.

@@ -119,6 +119,31 @@ RSpec.describe AutomatoAgents::AccountSetting do
     end
   end
 
+  describe 'history messages limit' do
+    let(:setting) { build(:automato_agents_account_setting, account: account) }
+
+    it 'sends 20 messages by default' do
+      expect(described_class.for(account).history_messages_limit).to eq(20)
+    end
+
+    it 'accepts whole numbers from 1 to 100' do
+      [1, 100].each do |limit|
+        setting.history_messages_limit = limit
+
+        expect(setting).to be_valid
+      end
+    end
+
+    it 'rejects values outside 1 to 100, fractions and blanks' do
+      [0, 101, 2.5, 'abc', nil].each do |limit|
+        setting.history_messages_limit = limit
+
+        expect(setting).not_to be_valid
+        expect(setting.errors[:history_messages_limit]).to be_present
+      end
+    end
+  end
+
   describe 'account deletion' do
     it 'removes the setting when the account is destroyed' do
       create(:automato_agents_account_setting, account: account)

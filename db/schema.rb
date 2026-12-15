@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_15_185611) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_15_201454) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -342,7 +342,27 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_15_185611) do
     t.text "budget_exceeded_message", default: "No momento vou te passar para alguém da nossa equipe, que já vai te responder.", null: false
     t.integer "debounce_seconds", default: 8, null: false
     t.text "unsupported_input_message", default: "Por enquanto só consigo ler mensagens de texto. Pode me escrever o que você precisa?", null: false
+    t.integer "history_messages_limit", default: 20, null: false
     t.index ["account_id"], name: "index_automato_agents_account_settings_on_account_id", unique: true
+  end
+
+  create_table "automato_agents_agent_versions", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.bigint "team_id", null: false
+    t.integer "number", null: false
+    t.string "display_name", null: false
+    t.text "persona"
+    t.text "tone"
+    t.text "instructions"
+    t.text "greeting"
+    t.integer "max_response_chars"
+    t.string "model"
+    t.text "note"
+    t.bigint "author_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_automato_agents_agent_versions_on_account_id"
+    t.index ["team_id", "number"], name: "index_automato_agents_agent_versions_on_team_id_and_number", unique: true
   end
 
   create_table "automato_agents_conversation_states", force: :cascade do |t|
@@ -354,6 +374,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_15_185611) do
     t.bigint "paused_by_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.text "summary"
+    t.bigint "summarized_through_message_id"
     t.index ["account_id"], name: "index_automato_agents_conversation_states_on_account_id"
     t.index ["conversation_id"], name: "index_automato_agents_conversation_states_on_conversation_id", unique: true
     t.index ["team_id"], name: "index_automato_agents_conversation_states_on_team_id"
@@ -406,7 +428,9 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_15_185611) do
     t.bigint "agent_bot_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "active_version_id"
     t.index ["account_id", "name"], name: "index_automato_agents_teams_on_account_id_and_name", unique: true
+    t.index ["active_version_id"], name: "index_automato_agents_teams_on_active_version_id"
     t.index ["agent_bot_id"], name: "index_automato_agents_teams_on_agent_bot_id"
   end
 
@@ -1989,6 +2013,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_15_185611) do
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "automato_agents_account_settings", "accounts", on_delete: :cascade
+  add_foreign_key "automato_agents_agent_versions", "accounts", on_delete: :cascade
+  add_foreign_key "automato_agents_agent_versions", "automato_agents_teams", column: "team_id", on_delete: :cascade
   add_foreign_key "automato_agents_conversation_states", "accounts", on_delete: :cascade
   add_foreign_key "automato_agents_conversation_states", "automato_agents_teams", column: "team_id", on_delete: :cascade
   add_foreign_key "automato_agents_conversation_states", "conversations", on_delete: :cascade
@@ -2000,6 +2026,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_15_185611) do
   add_foreign_key "automato_agents_team_inboxes", "inboxes", on_delete: :cascade
   add_foreign_key "automato_agents_teams", "accounts", on_delete: :cascade
   add_foreign_key "automato_agents_teams", "agent_bots", on_delete: :nullify
+  add_foreign_key "automato_agents_teams", "automato_agents_agent_versions", column: "active_version_id", on_delete: :nullify
   add_foreign_key "automato_agents_usage_entries", "accounts", on_delete: :cascade
   add_foreign_key "automato_agents_usage_entries", "automato_agents_runs", column: "run_id", on_delete: :nullify
   add_foreign_key "campaign_recipients", "accounts", on_delete: :cascade

@@ -2,15 +2,17 @@
 #
 # Table name: automato_agents_conversation_states
 #
-#  id              :bigint           not null, primary key
-#  paused_at       :datetime
-#  status          :string           default("active"), not null
-#  created_at      :datetime         not null
-#  updated_at      :datetime         not null
-#  account_id      :bigint           not null
-#  conversation_id :bigint           not null
-#  paused_by_id    :bigint
-#  team_id         :bigint           not null
+#  id                            :bigint           not null, primary key
+#  paused_at                     :datetime
+#  status                        :string           default("active"), not null
+#  summary                       :text
+#  created_at                    :datetime         not null
+#  updated_at                    :datetime         not null
+#  account_id                    :bigint           not null
+#  conversation_id               :bigint           not null
+#  paused_by_id                  :bigint
+#  summarized_through_message_id :bigint
+#  team_id                       :bigint           not null
 #
 # Indexes
 #
@@ -20,7 +22,8 @@
 #
 # Whether the agent may answer a conversation. A public human reply pauses it there until
 # someone returns the conversation to the agent (Conversations::ResumeService) or it is
-# resolved. Conversations without a state are active.
+# resolved. Conversations without a state are active. It also keeps the summary of the messages
+# older than the history a turn sends whole, up to summarized_through_message_id.
 class AutomatoAgents::ConversationState < ApplicationRecord
   STATUSES = %w[active paused].freeze
 

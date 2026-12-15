@@ -1,5 +1,5 @@
 class AutomatoAgents::Step < ApplicationRecord
-  KINDS = %w[llm_call tool_call handoff message_sent guardrail budget unsupported_input error].freeze
+  KINDS = %w[llm_call tool_call handoff message_sent guardrail budget unsupported_input summary error].freeze
 
   belongs_to :run, class_name: 'AutomatoAgents::Run', inverse_of: :steps
 

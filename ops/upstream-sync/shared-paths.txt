@@ -14,9 +14,10 @@
 
 # Carrega automato_agents/ (camada de agentes) via eager_load_paths, logo após as linhas do enterprise/
 config/application.rb
-# Super Admin das equipes de agentes: bloco "namespace :automato_agents" (contas e equipes) dentro de super_admin
+# Super Admin das equipes de agentes: bloco "namespace :automato_agents" (contas, equipes e versões do agente) dentro de super_admin
 config/routes.rb
-# Ícones de navegação das telas de agentes ('automato_agents/account_settings' e 'automato_agents/teams' em NAV_ICONS)
+# Ícones de navegação das telas de agentes ('automato_agents/account_settings', 'automato_agents/teams' e
+# 'automato_agents/agent_versions' em NAV_ICONS)
 app/helpers/super_admin/navigation_helper.rb
 # create_commands: nome do recurso via display_resource_name e "tr('/', '_')" na rota (recurso com namespace,
 # automato_agents/teams); sem isso toda página do Super Admin dá 500

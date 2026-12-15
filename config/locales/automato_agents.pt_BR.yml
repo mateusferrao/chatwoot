@@ -9,6 +9,9 @@ pt_BR:
       automato_agents/team:
         one: 'Equipe de agentes'
         other: 'Equipes de agentes'
+      automato_agents/agent_version:
+        one: 'Versão do agente'
+        other: 'Versões do agente'
     attributes:
       automato_agents/account_setting:
         account: 'Conta'
@@ -23,6 +26,7 @@ pt_BR:
         budget_policy: 'Política ao estourar o orçamento'
         unsupported_input_message: 'Mensagem para mensagens sem texto'
         debounce_seconds: 'Espera do agente (segundos)'
+        history_messages_limit: 'Mensagens no histórico'
         created_at: 'Criado em'
         updated_at: 'Atualizado em'
       automato_agents/team:
@@ -33,8 +37,23 @@ pt_BR:
         inboxes: 'Caixas de entrada'
         agent_bot: 'Bot'
         runs: 'Execuções do agente'
+        active_version: 'Agente'
         created_at: 'Criada em'
         updated_at: 'Atualizada em'
+      automato_agents/agent_version:
+        team: 'Equipe'
+        number: 'Versão'
+        active: 'Ativa'
+        display_name: 'Nome visível'
+        persona: 'Persona'
+        tone: 'Tom'
+        instructions: 'Instruções'
+        greeting: 'Saudação (guia para a primeira resposta)'
+        max_response_chars: 'Limite da resposta (caracteres)'
+        model: 'Modelo (em branco: o padrão da conta)'
+        note: 'Nota'
+        author: 'Autor'
+        created_at: 'Salva em'
     errors:
       models:
         automato_agents/team:
@@ -43,6 +62,8 @@ pt_BR:
           attributes:
             inboxes:
               other_account: 'precisam ser da mesma conta da equipe'
+            active_version:
+              other_team: 'precisa ser uma versão desta equipe'
         automato_agents/team_inbox:
           attributes:
             inbox:
@@ -62,15 +83,35 @@ pt_BR:
         name: 'Nome'
         enabled: 'Ligada'
         inboxes: 'Caixas de entrada'
+      automato_agents__agent_version:
+        team: 'Equipe'
+        number: 'Versão'
+        active: 'Ativa'
+        display_name: 'Nome visível'
+        model: 'Modelo'
+        note: 'Nota'
+        author: 'Autor'
+        created_at: 'Salva em'
   automato_agents:
     errors:
       inbox_linked_to_another_bot: "A caixa de entrada '%{inbox}' já está ligada a outro bot. Remova esse vínculo antes de adicioná-la a uma equipe de agentes."
+    agent_versions:
+      restored_note: 'Restaurada da versão %{number}'
     budget_policies:
       handoff: 'Passar para humanos'
       cheaper_model: 'Responder com o modelo econômico'
       alert_only: 'Só alertar'
     super_admin:
       provisioning_failed: 'Salvo, mas o provisionamento falhou: %{errors}'
+      agent_versions:
+        restore: 'Restaurar esta versão'
+        restore_confirm: 'Criar uma versão nova com o conteúdo desta e ativá-la?'
+        restored: 'Versão %{number} restaurada como versão %{new_number}.'
+      active_version:
+        none: 'Agente padrão (nenhuma versão salva)'
+        version: 'Versão %{number}: %{name}'
+        configure: 'Configurar agente'
+        versions: 'Versões'
       team_inboxes:
         none: 'Nenhuma caixa de entrada'
         empty: 'Esta conta ainda não tem caixas de entrada.'

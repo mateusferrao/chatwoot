@@ -11,9 +11,12 @@ class AutomatoAgents::Llm::OpenRouterProvider
   # Faraday's timeout, which net_http applies to connecting and to each read (it also bounds
   # writing the small request body), so one attempt takes at most 20 s to connect + 20 s
   # waiting for a response read; with one retry after at most RETRY_MAX_INTERVAL:
-  # (20 + 20) x 2 + 5 = 85 s. The echo agent makes a single call (Turn::MAX_TURNS), leaving
-  # ~35 s to record and send the reply. Caveat: the read timeout restarts on every chunk read,
-  # so a server that keeps trickling bytes can outlast it.
+  # (20 + 20) x 2 + 5 = 85 s. The agent makes a single call (Turn::MAX_TURNS), leaving ~35 s to
+  # record and send the reply. A turn that also updates the conversation summary
+  # (Conversations::Summarizer) makes a second call first: in the worst case, both calls
+  # exhausting their timeouts and retry, it takes ~170 s, past the 120 s target and close to the
+  # lock. Caveat: the read timeout restarts on every chunk read, so a server that keeps
+  # trickling bytes can outlast it.
   REQUEST_TIMEOUT = 20
   MAX_RETRIES = 1
   RETRY_MAX_INTERVAL = 5
