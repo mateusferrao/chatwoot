@@ -5,3 +5,23 @@
 Rails.application.config.to_prepare do
   AsyncDispatcher.prepend(AutomatoAgents::AsyncDispatcherExtension)
 end
+
+# Automato fork: the agents layer safety net (AutomatoAgents::ReconcileJob). Registered here
+# instead of config/schedule.yml to keep the upstream file untouched. Its own source tag keeps
+# it out of the schedule.yml cleanup, and load_from_hash (without the bang) never destroys the
+# jobs of other sources: load_from_hash! would remove every schedule.yml job not in this hash.
+Rails.application.reloader.to_prepare do
+  if Sidekiq.server?
+    errors = Sidekiq::Cron::Job.load_from_hash(
+      {
+        'automato_agents_reconcile_job' => {
+          'cron' => '*/2 * * * *',
+          'class' => 'AutomatoAgents::ReconcileJob',
+          'queue' => 'scheduled_jobs'
+        }
+      },
+      source: 'automato_agents'
+    )
+    Sidekiq.logger.error("Invalid automato_agents cron entries: #{errors}") if errors.present?
+  end
+end

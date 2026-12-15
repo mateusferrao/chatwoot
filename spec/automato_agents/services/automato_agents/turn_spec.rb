@@ -521,12 +521,27 @@ RSpec.describe AutomatoAgents::Turn do
       end
     end
 
-    it 'hands off customer messages without text (e.g. only an attachment) without calling the model' do
+    it 'asks the customer to write when the messages have no text (e.g. only an audio), without calling the model' do
+      AutomatoAgents::AccountSetting.find_by!(account: account).update!(unsupported_input_message: 'Me escreve em texto, por favor?')
+
       deliver(nil)
       run_scheduled_turns
 
-      expect_failed_turn('AutomatoAgents::Turn::BlankTextError')
+      expect(bot_replies.map(&:content)).to eq(['Me escreve em texto, por favor?'])
       expect(completion_stub).not_to have_been_requested
+      run = AutomatoAgents::Run.sole
+      expect(run.status).to eq('succeeded')
+      expect(run.steps.pluck(:kind)).to eq(%w[unsupported_input message_sent])
+      expect(conversation.reload).to have_attributes(status: 'pending', assignee_agent_bot_id: agent_bot.id)
+    end
+
+    it 'answers the text of a burst that also has a message without text' do
+      deliver('Oi')
+      deliver(nil)
+      run_scheduled_turns
+
+      expect(bot_replies.map(&:content)).to eq([agent_reply])
+      expect(completion_stub).to have_been_requested.once
     end
 
     it 'only records the failure when it happens after the reply was sent' do
