@@ -8,7 +8,7 @@ class AutomatoAgents::Conversations::ResumeService
 
   def perform
     team = AutomatoAgents::Team.for_inbox(@conversation.inbox)
-    raise AutomatoAgents::Conversations::NoActiveTeamError, @conversation.inbox unless team&.active? && team.agent_bot_id.present?
+    raise AutomatoAgents::Conversations::NoActiveTeamError, @conversation.inbox unless team&.active?
 
     ActiveRecord::Base.transaction do
       AutomatoAgents::ConversationState.for(@conversation).activate!

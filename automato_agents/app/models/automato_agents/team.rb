@@ -34,22 +34,33 @@ class AutomatoAgents::Team < ApplicationRecord
   validate :inboxes_belong_to_account
   # Checked before saving an active team, so it is never left enabled with its links inactive. A
   # disabled team is not checked: disabling must always work.
-  validate :inboxes_servable, if: -> { account.present? && active? }
+  # It is checked before the team has its bot (provisioned after commit), hence switched_on?.
+  validate :inboxes_servable, if: -> { account.present? && switched_on? }
 
   def self.for_inbox(inbox)
-    joins(:team_inboxes).find_by(team_inboxes: { inbox_id: inbox.id })
+    for_inbox_id(inbox.id)
   end
 
-  def active?
+  def self.for_inbox_id(inbox_id)
+    joins(:team_inboxes).find_by(team_inboxes: { inbox_id: inbox_id })
+  end
+
+  # The team and its account are enabled.
+  def switched_on?
     enabled? && AutomatoAgents.enabled_for?(account)
+  end
+
+  # Switched on and with its bot: the bot can be deleted from the account settings, which
+  # leaves the team without one until it is provisioned again.
+  def active?
+    agent_bot_id.present? && switched_on?
   end
 
   # The team answers this conversation now: the team is active, the conversation is pending
   # on the team's AgentBot and the agent is not paused there (a human replied). Callers
   # resolve the team from the conversation inbox.
   def serves?(conversation)
-    agent_bot_id.present? &&
-      conversation.pending? &&
+    conversation.pending? &&
       conversation.ai_assignee_type == 'AgentBot' &&
       conversation.assignee_agent_bot_id == agent_bot_id &&
       active? &&
