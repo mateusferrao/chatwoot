@@ -15,6 +15,7 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     cheaper_model: Field::String,
     fallback_message: Field::Text,
     budget_exceeded_message: Field::Text,
+    unsupported_input_message: Field::Text,
     # decimals typed as text, the input the Super Admin styles (blank budget: no budget)
     monthly_budget_brl: Field::String.with_options(searchable: false),
     usd_brl_rate: Field::String.with_options(searchable: false),
@@ -44,6 +45,7 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     usd_brl_rate
     budget_policy
     budget_exceeded_message
+    unsupported_input_message
     debounce_seconds
     created_at
     updated_at
@@ -58,6 +60,7 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     usd_brl_rate
     budget_policy
     budget_exceeded_message
+    unsupported_input_message
     debounce_seconds
   ].freeze
 

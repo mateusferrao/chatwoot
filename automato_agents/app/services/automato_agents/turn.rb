@@ -35,23 +35,10 @@ class AutomatoAgents::Turn
 
   private
 
-  # Incoming messages after the last one a message of this team's bot answered (its
-  # ReplyMarker, written with the message), or after the last human reply. Automated messages
-  # (e.g. a greeting automation) do not answer the customer. Messages that arrive while a turn
-  # runs are left for the next turn.
+  # Messages that arrive while a turn runs are left for the next turn.
   def unanswered_customer_messages
-    messages = @conversation.messages.incoming.where(private: false)
-    answered_through = [last_answered_message_id, last_human_reply_id].compact.max
-    messages = messages.where(id: (answered_through + 1)..) if answered_through
-    messages.reorder(id: :desc).limit(MAX_INPUT_MESSAGES).to_a.reverse
-  end
-
-  def last_answered_message_id
-    AutomatoAgents::Chatwoot::ReplyMarker.last_answered_message_id(@conversation, @team.agent_bot_id)
-  end
-
-  def last_human_reply_id
-    human_replies.maximum(:id)
+    AutomatoAgents::Chatwoot::UnansweredMessages.of(@conversation, @team.agent_bot_id)
+                                                .reorder(id: :desc).limit(MAX_INPUT_MESSAGES).to_a.reverse
   end
 
   def human_replies
@@ -71,11 +58,14 @@ class AutomatoAgents::Turn
   end
 
   def run_turn(messages)
+    input = customer_text(messages)
+    return reply_to_unsupported_input if input.blank?
+
     policy = exceeded_budget_policy
     if policy == 'handoff'
       hand_off_over_budget
     else
-      answer(messages, policy == 'cheaper_model' ? @setting.cheaper_model : @setting.default_model)
+      answer(input, policy == 'cheaper_model' ? @setting.cheaper_model : @setting.default_model)
     end
   rescue StandardError => e
     fail_run(e)
@@ -116,8 +106,16 @@ class AutomatoAgents::Turn
     @conversation.reload.bot_handoff!
   end
 
-  def answer(messages, model)
-    input = customer_text(messages)
+  # Messages without text (audio, image, document, sticker) are not understood yet: the customer
+  # is asked to write, without any AI call, and the agent keeps the conversation.
+  def reply_to_unsupported_input
+    ensure_still_served!
+    @run.add_step!(kind: 'unsupported_input', name: 'no_text')
+    record_reply(send_text(@setting.unsupported_input_message))
+    finish_run('succeeded')
+  end
+
+  def answer(input, model)
     llm_calls = []
     result = run_agent(input, model, llm_calls)
     record_llm_calls(input, llm_calls)
@@ -135,10 +133,7 @@ class AutomatoAgents::Turn
   end
 
   def customer_text(messages)
-    text = messages.filter_map { |message| message.content.presence }.join("\n")
-    raise BlankTextError, 'the customer messages have no text' if text.blank?
-
-    text
+    messages.filter_map { |message| message.content.presence }.join("\n")
   end
 
   # The callback only collects in memory: ai-agents swallows callback exceptions, so the usage

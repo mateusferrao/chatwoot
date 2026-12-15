@@ -18,3 +18,14 @@ No WhatsApp é comum o cliente escrever frase por frase, com 5 a 10 s entre as m
 - O atraso efetivo fica entre `debounce_seconds` e cerca de `debounce_seconds + 5` s: o Sidekiq só confere os jobs agendados a cada ~5 s (poller de jobs agendados).
 - Esperas maiores agrupam melhor as rajadas, mas atrasam a resposta. Com 4 s (o valor fixo anterior), uma mensagem que chega 6,4 s depois da anterior vira um segundo turno, com duas respostas.
 - Custo: uma consulta a mais por mensagem recebida em conversa atendida (a leitura da configuração). Mensagens fora do módulo não consultam nada.
+
+## Rede de segurança (`AutomatoAgents::ReconcileJob`)
+
+Roda a cada 2 min, agendado pelo sidekiq-cron numa fila do Sidekiq **principal** (`scheduled_jobs`). Por isso funciona mesmo com o serviço `chatwoot-agents` parado. O registro fica em `config/initializers/automato_agents.rb`, e não no `config/schedule.yml` do upstream; a fonte própria (`source: 'automato_agents'`) e o `load_from_hash` **sem** `!` garantem que os jobs do upstream não sejam apagados.
+
+- **Run abandonado:** um run `running` há mais de 10 min (worker morto no meio do turno) fecha como `failed`, com `error_class` `Abandoned`.
+- **Conversa parada:** uma conversa `pending` no bot de uma equipe (ligada ou não), cuja mensagem mais antiga do cliente sem resposta passou de 5 min, recebe a mensagem de falha da conta e vai para humanos (`bot_handoff!`). Isso cobre o turno perdido por serviço parado, OOM ou retries esgotados.
+
+## Mensagens sem texto
+
+Enquanto a porta Media (fatia 1.4) não chega, um turno cujas mensagens não têm texto (áudio, imagem, documento, figurinha) não chama a IA. Ele responde com `unsupported_input_message` (Super Admin → *Mensagem para mensagens sem texto*), registra o step `unsupported_input` e **mantém a conversa com o agente**.

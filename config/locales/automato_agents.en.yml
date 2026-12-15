@@ -21,6 +21,7 @@ en:
         monthly_budget_brl: 'Monthly budget (BRL)'
         usd_brl_rate: 'USD to BRL rate'
         budget_policy: 'Budget policy'
+        unsupported_input_message: 'Message for messages without text'
         debounce_seconds: 'Agent wait (seconds)'
         created_at: 'Created at'
         updated_at: 'Updated at'
