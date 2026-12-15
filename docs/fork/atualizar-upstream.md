@@ -43,7 +43,7 @@ Por isso eles ficam em [`ops/upstream-sync/shared-paths.txt`](../../ops/upstream
 - **sem conflito:** deixa o merge do git juntar os dois lados e lista o arquivo no checklist, para você conferir que as linhas do fork continuam lá e combinam com a mudança do upstream;
 - **com conflito:** não resolve. Mantém os marcadores `<<<<<<<`/`>>>>>>>`, sai com código 2 e lista o arquivo em "Arquivos compartilhados ... em conflito". Em cada bloco, fique com a versão do upstream e reaplique as linhas do fork; compare com `git diff <versão-atual> <tag> -- <arquivo>` (o que o upstream mudou) e `git diff <versão-atual> HEAD -- <arquivo>` (o que o fork mudou). Depois `git add`, rode os testes e faça o commit sugerido.
 
-**Regra:** alterou algumas linhas de um arquivo do upstream? Registre em `shared-paths.txt`. Use `ours-paths.txt` só se o fork reescreveu o arquivo inteiro. Um arquivo não pode estar nas duas listas (vale `shared-paths.txt`).
+**Regra:** alterou algumas linhas de um arquivo do upstream? Registre em `shared-paths.txt`. Use `ours-paths.txt` só se o fork reescreveu o arquivo inteiro. Um arquivo não pode estar nas duas listas: se estiver, vale `shared-paths.txt` e o script avisa.
 
 Teste (leve, sem rede, roda em diretório temporário): `bash ops/scripts/tests/sync-upstream-source.test.sh`.
 

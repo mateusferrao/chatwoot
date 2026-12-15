@@ -44,7 +44,8 @@ git clone -q "$upstream" "$fork_template"
   mkdir -p ops/scripts ops/upstream-sync
   cp "$real_script" ops/scripts/sync-upstream.sh
   printf '# removidos\nremoved.txt\n' > ops/upstream-sync/removed-paths.txt
-  printf '# nossos\nours.txt\n'       > ops/upstream-sync/ours-paths.txt
+  # config/routes.rb também em ours-paths: prova que shared-paths prevalece (sem --ours).
+  printf '# nossos\nours.txt\nconfig/routes.rb\n' > ops/upstream-sync/ours-paths.txt
   printf '# deles\n'                 > ops/upstream-sync/theirs-paths.txt
   printf '# compartilhados\nconfig/routes.rb\nconfig/application.rb\n' > ops/upstream-sync/shared-paths.txt
   echo "v1.0.0" > ops/UPSTREAM_VERSION
@@ -172,7 +173,8 @@ fi
 
 if [[ "$out" == *"NÃO resolvido (compartilhado com o fork): config/routes.rb"* \
       && "$out" == *"Arquivos compartilhados (ops/upstream-sync/shared-paths.txt) em conflito:"$'\n'"   config/routes.rb"* \
-      && "$out" == *"NÃO use 'git checkout --ours'"* && "$out" != *"resolvido (versão do fork):   config/routes.rb"* ]]; then
+      && "$out" == *"NÃO use 'git checkout --ours'"* && "$out" != *"resolvido (versão do fork):   config/routes.rb"* \
+      && "$out" == *"AVISO: config/routes.rb está em shared-paths.txt e em ours-paths.txt"* ]]; then
   pass "conflito em compartilhado é sinalizado com instrução clara"
 else
   fail "conflito em compartilhado é sinalizado com instrução clara" "$out"

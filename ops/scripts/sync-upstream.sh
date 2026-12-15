@@ -149,6 +149,14 @@ matches_list() {
   return 1
 }
 
+# Um caminho nas duas listas é tratado como compartilhado (resolução manual, o lado seguro).
+while IFS= read -r entry; do
+  if matches_list "$entry" "$ours_list"; then
+    echo "   AVISO: $entry está em shared-paths.txt e em ours-paths.txt; vale shared-paths.txt" \
+      "(conflito resolvido à mão). Tire-o de ours-paths.txt."
+  fi
+done < <(read_list "$shared_list")
+
 echo "==> Fazendo merge de $TAG..."
 git merge --no-ff --no-commit "$TAG" || true
 
@@ -211,10 +219,13 @@ if [[ -n "$remaining" ]]; then
   if [[ ${#shared_conflicts[@]} -gt 0 ]]; then
     echo "!! Arquivos compartilhados (ops/upstream-sync/shared-paths.txt) em conflito:"
     printf '   %s\n' "${shared_conflicts[@]}"
-    echo "   O upstream mudou perto das linhas do fork. NÃO use 'git checkout --ours' (descartaria"
-    echo "   todas as mudanças do upstream no arquivo). Em cada um, junte os dois lados de cada"
-    echo "   bloco <<<<<<< / >>>>>>>: fique com a versão do upstream, reaplique as linhas do fork"
-    echo "   (descritas em shared-paths.txt) e apague os marcadores. Para comparar:"
+    echo "   O upstream mudou o arquivo perto das linhas do fork (ou o apagou/renomeou)."
+    echo "   NÃO use 'git checkout --ours' (descartaria todas as mudanças do upstream no arquivo)."
+    echo "   Fique com a versão do upstream e reaplique as linhas do fork (descritas em shared-paths.txt):"
+    echo "   - arquivo com blocos <<<<<<< / >>>>>>>: junte os dois lados e apague os marcadores;"
+    echo "   - arquivo apagado/renomeado pelo upstream (sem marcadores): leve as linhas do fork para"
+    echo "     onde o upstream moveu o código, 'git rm' no caminho antigo e atualize shared-paths.txt."
+    echo "   Para comparar:"
     echo "   git diff ${current_version} ${TAG} -- <arquivo>     (o que o upstream mudou)"
     echo "   git diff ${current_version} HEAD -- <arquivo>       (o que o fork mudou)"
     echo
