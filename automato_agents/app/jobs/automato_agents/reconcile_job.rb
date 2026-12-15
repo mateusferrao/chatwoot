@@ -7,9 +7,10 @@
 class AutomatoAgents::ReconcileJob < ApplicationJob
   queue_as :scheduled_jobs
 
-  # A turn is budgeted to finish in 120 s and holds its lock for 180 s (AutomatoAgents::TurnJob).
+  # A turn takes up to ~170 s and holds its lock for 300 s (AutomatoAgents::TurnJob).
   ABANDONED_RUN_AFTER = 10.minutes
-  # Longer than the longest debounce (60 s) plus a turn, so a live turn is never preempted.
+  # Longer than the longest debounce (60 s) plus the slowest turn (~170 s), so a live turn is
+  # never preempted.
   STALLED_CONVERSATION_AFTER = 5.minutes
 
   def perform

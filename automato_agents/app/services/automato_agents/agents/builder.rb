@@ -13,7 +13,7 @@ class AutomatoAgents::Agents::Builder
   DEFAULT_INSTRUCTIONS = 'Você é um atendente cordial e prestativo. Entenda o que o cliente precisa e ajude no que puder; ' \
                          'se não puder resolver, diga que vai passar para alguém da equipe.'.freeze
   SUMMARY_TAG = 'resumo_da_conversa'.freeze
-  SUMMARY_TAG_PATTERN = %r{</?#{SUMMARY_TAG}>}
+  SUMMARY_TAG_PATTERN = %r{<\s*/?\s*#{SUMMARY_TAG}\s*>}i
 
   # use_cheaper_model: the cheaper_model budget policy is in force (the account cheaper model
   # replaces the version and account models). first_reply: the bot has not answered the

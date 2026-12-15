@@ -1,4 +1,6 @@
-# The public messages of a conversation before the ones a turn answers, as the agent sees them.
+# The public messages of a conversation up to the ones a turn answers (not those), as the agent
+# sees them. A reply of the bot sent after a customer message that arrived during its turn comes
+# after that message, so it is kept although its id is greater than the first one answered.
 # The latest ones (up to limit) go whole into the run's conversation_history: customer messages
 # as user, the others as assistant, a human reply marked as such. The older ones that are not in
 # the conversation summary yet are the ones to fold into it. Private notes and activity messages
@@ -10,11 +12,11 @@ class AutomatoAgents::Chatwoot::ConversationHistory
   # switched on in an inbox with old conversations): only its latest messages are summarized.
   MAX_MESSAGES_TO_SUMMARIZE = 200
 
-  # before_message_id: the first message the turn answers. summarized_through: the last message
+  # answering_ids: the customer messages the turn answers. summarized_through: the last message
   # already in the summary (nil when there is no summary).
-  def initialize(conversation, before_message_id:, limit:, summarized_through:)
+  def initialize(conversation, answering_ids:, limit:, summarized_through:)
     @conversation = conversation
-    @before_message_id = before_message_id
+    @answering_ids = answering_ids
     @limit = limit
     @summarized_through = summarized_through
   end
@@ -38,21 +40,24 @@ class AutomatoAgents::Chatwoot::ConversationHistory
   # The older messages with text not summarized yet, oldest first.
   def messages_to_summarize
     @messages_to_summarize ||= begin
-      older = previous_messages.where(id: ...(recent_messages.first&.id || @before_message_id)).where.not(content: [nil, ''])
+      older = previous_messages.where.not(content: [nil, ''])
+      older = older.where(id: ...recent_messages.first.id) if recent_messages.any?
       older = older.where(id: (@summarized_through + 1)..) if @summarized_through
       older.reorder(id: :desc).limit(MAX_MESSAGES_TO_SUMMARIZE).to_a.reverse
     end
   end
 
-  # messages_to_summarize as "Speaker: text" lines.
+  # messages_to_summarize as one "Speaker: "text"" line each. The text is JSON-encoded, so a line
+  # break (or a tag) a customer writes cannot fake a line of another speaker.
   def transcript_to_summarize
-    speakers(messages_to_summarize).map { |message, speaker| "#{SPEAKER_LABELS.fetch(speaker)}: #{message.content}" }.join("\n")
+    speakers(messages_to_summarize).map { |message, speaker| "#{SPEAKER_LABELS.fetch(speaker)}: #{message.content.to_json}" }.join("\n")
   end
 
   private
 
   def previous_messages
-    @conversation.messages.where(private: false, message_type: %i[incoming outgoing], id: ...@before_message_id)
+    @conversation.messages.where(private: false, message_type: %i[incoming outgoing], id: ...@answering_ids.max)
+                 .where.not(id: @answering_ids)
   end
 
   # Pairs each message that has text with who wrote it. Messages without text (e.g. an audio)

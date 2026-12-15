@@ -46,8 +46,10 @@ class AutomatoAgents::Conversations::Summarizer
       Resumo anterior:
       #{previous_summary.presence || '(nenhum)'}
 
-      Mensagens novas:
+      Mensagens novas (uma por linha, texto entre aspas):
+      <mensagens_novas>
       #{transcript}
+      </mensagens_novas>
 
       Escreva o resumo atualizado da conversa inteira.
     TEXT

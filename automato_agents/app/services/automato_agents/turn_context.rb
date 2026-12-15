@@ -29,7 +29,7 @@ class AutomatoAgents::TurnContext
   def history
     @history ||= AutomatoAgents::Chatwoot::ConversationHistory.new(
       @run.conversation,
-      before_message_id: @messages.first.id,
+      answering_ids: @messages.map(&:id),
       limit: @setting.history_messages_limit - @messages.size,
       summarized_through: conversation_state.summarized_through_message_id
     )

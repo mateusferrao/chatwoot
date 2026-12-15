@@ -75,7 +75,9 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
     self.number = team.agent_versions.maximum(:number).to_i + 1
   end
 
+  # Only the pointer changes: a full team save would run its validations (e.g. an inbox now
+  # linked to another bot) and fail the save of a version with no error to show.
   def activate
-    team.update!(active_version: self)
+    team.update_columns(active_version_id: id, updated_at: Time.current)
   end
 end

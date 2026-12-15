@@ -31,6 +31,18 @@ RSpec.describe AutomatoAgents::AgentVersion do
       expect(second).to be_active
     end
 
+    it 'activates the version even when the team would not pass its own validations now' do
+      # e.g. an inbox of the team was linked to another bot after the team was saved
+      allow(team).to receive(:serving_conflicts).and_return(['Caixa: ligada a outro bot'])
+      team.update_columns(enabled: true)
+      create(:automato_agents_account_setting, account: team.account, enabled: true)
+
+      version = create_version
+
+      expect(team.reload.active_version).to eq(version)
+      expect(version.restore!(author: super_admin).reload).to be_active
+    end
+
     it 'neither numbers nor activates an invalid version' do
       version = build(:automato_agents_agent_version, team: team, display_name: '')
 
