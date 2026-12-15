@@ -94,6 +94,31 @@ RSpec.describe AutomatoAgents::AccountSetting do
     end
   end
 
+  describe 'debounce' do
+    let(:setting) { build(:automato_agents_account_setting, account: account) }
+
+    it 'waits 8 seconds by default' do
+      expect(described_class.for(account).debounce_seconds).to eq(8)
+    end
+
+    it 'accepts whole seconds from 1 to 60' do
+      [1, 60].each do |seconds|
+        setting.debounce_seconds = seconds
+
+        expect(setting).to be_valid
+      end
+    end
+
+    it 'rejects values outside 1 to 60, fractions and blanks' do
+      [0, 61, 1.5, 'abc', nil].each do |seconds|
+        setting.debounce_seconds = seconds
+
+        expect(setting).not_to be_valid
+        expect(setting.errors[:debounce_seconds]).to be_present
+      end
+    end
+  end
+
   describe 'account deletion' do
     it 'removes the setting when the account is destroyed' do
       create(:automato_agents_account_setting, account: account)

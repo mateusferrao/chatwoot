@@ -6,6 +6,7 @@
 #  budget_exceeded_message :text             default("No momento vou te passar para alguém da nossa equipe, que já vai te responder."), not null
 #  budget_policy           :string           default("handoff"), not null
 #  cheaper_model           :string           default("google/gemini-2.5-flash-lite"), not null
+#  debounce_seconds        :integer          default(8), not null
 #  default_model           :string           default("google/gemini-3.1-flash-lite"), not null
 #  enabled                 :boolean          default(FALSE), not null
 #  fallback_message        :text             default("Desculpe, tive um problema por aqui. Vou te passar para alguém da nossa equipe."), not null
@@ -32,6 +33,8 @@ class AutomatoAgents::AccountSetting < ApplicationRecord
   # nil: no budget
   validates :monthly_budget_brl, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validates :default_model, :cheaper_model, :fallback_message, :budget_exceeded_message, presence: true
+  # How long a turn waits for more messages of the customer (see AutomatoAgents::TurnScheduler).
+  validates :debounce_seconds, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 60 }
   # Checked before the module is enabled, so the teams are never left enabled with their links
   # inactive. Disabling is not checked: it must always work.
   validate :teams_servable, if: -> { enabled? && will_save_change_to_enabled? }

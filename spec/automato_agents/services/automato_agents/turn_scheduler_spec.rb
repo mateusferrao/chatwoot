@@ -16,15 +16,44 @@ RSpec.describe AutomatoAgents::TurnScheduler do
       expect(Redis::Alfred.ttl(token_key)).to be_within(2).of(600)
     end
 
-    it 'enqueues the turn job on the automato_agents queue 4 seconds later with the stored token' do
+    it 'enqueues the turn job on the automato_agents queue 8 seconds later by default, without a setting' do
       freeze_time do
         described_class.schedule(conversation)
 
         expect(AutomatoAgents::TurnJob).to have_been_enqueued
           .with(conversation.id, Redis::Alfred.get(token_key))
           .on_queue('automato_agents')
-          .at(4.seconds.from_now)
+          .at(8.seconds.from_now)
       end
+    end
+
+    it 'waits the debounce of the conversation account' do
+      create(:automato_agents_account_setting, account: conversation.account, debounce_seconds: 15)
+
+      freeze_time do
+        described_class.schedule(conversation)
+
+        expect(AutomatoAgents::TurnJob).to have_been_enqueued
+          .with(conversation.id, Redis::Alfred.get(token_key))
+          .at(15.seconds.from_now)
+      end
+    end
+
+    it 'reads the debounce with a single query' do
+      loaded = Conversation.find(conversation.id)
+      queries = []
+      callback = lambda do |_name, _started, _finished, _id, payload|
+        queries << payload[:sql] unless payload[:name] == 'SCHEMA' || payload[:cached]
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') { described_class.schedule(loaded) }
+
+      expect(queries.size).to eq(1)
+      expect(queries.first).to include('automato_agents_account_settings')
+    end
+
+    it 'keeps the token alive longer than the longest debounce' do
+      expect(described_class::TOKEN_TTL).to be > 60
     end
 
     it 'replaces the token on every call so only the latest job stays current' do

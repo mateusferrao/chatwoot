@@ -83,13 +83,13 @@ RSpec.describe 'Super Admin automato agents account settings', type: :request do
 
       create_setting(account_id: account.id, enabled: '1', default_model: 'openai/gpt-5-mini', cheaper_model: 'google/gemini-2.5-flash-lite',
                      fallback_message: 'Já te passo para a equipe.', budget_exceeded_message: 'Vou te passar para a equipe.',
-                     monthly_budget_brl: '200.50', usd_brl_rate: '5.4', budget_policy: 'cheaper_model')
+                     monthly_budget_brl: '200.50', usd_brl_rate: '5.4', budget_policy: 'cheaper_model', debounce_seconds: '12')
 
       setting = AutomatoAgents::AccountSetting.find_by!(account_id: account.id)
       expect(response).to redirect_to("/super_admin/automato_agents/account_settings/#{setting.id}")
       expect(setting).to have_attributes(enabled: true, default_model: 'openai/gpt-5-mini', fallback_message: 'Já te passo para a equipe.',
                                          budget_exceeded_message: 'Vou te passar para a equipe.', monthly_budget_brl: BigDecimal('200.5'),
-                                         usd_brl_rate: BigDecimal('5.4'), budget_policy: 'cheaper_model')
+                                         usd_brl_rate: BigDecimal('5.4'), budget_policy: 'cheaper_model', debounce_seconds: 12)
       expect(inbox.reload.agent_bot_inbox).to be_active
     end
 
@@ -137,6 +137,45 @@ RSpec.describe 'Super Admin automato agents account settings', type: :request do
                                                          'Monthly budget (BRL) must be greater than or equal to 0',
                                                          'Budget policy is not included in the list')
       expect(setting.reload.default_model).to eq('google/gemini-3.1-flash-lite')
+    end
+
+    it 'shows and edits the debounce of the account' do
+      setting = create(:automato_agents_account_setting, account: account, debounce_seconds: 20)
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}"
+      expect(response.body).to include('Agent wait (seconds)', '20')
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}/edit"
+      expect(response.body).to include('automato_agents_account_setting[debounce_seconds]')
+
+      update_setting(setting, debounce_seconds: '30')
+
+      expect(response).to redirect_to("/super_admin/automato_agents/account_settings/#{setting.id}")
+      expect(setting.reload.debounce_seconds).to eq(30)
+    end
+
+    it 'shows an invalid debounce as a form error' do
+      setting = create(:automato_agents_account_setting, account: account)
+
+      {
+        '0' => 'must be greater than or equal to 1',
+        '61' => 'must be less than or equal to 60',
+        'abc' => 'is not a number'
+      }.each do |seconds, error|
+        update_setting(setting, debounce_seconds: seconds)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(CGI.unescapeHTML(response.body)).to include("Agent wait (seconds) #{error}")
+        expect(setting.reload.debounce_seconds).to eq(8)
+      end
+    end
+
+    it 'shows an invalid debounce on the new form' do
+      create_setting(account_id: account.id, debounce_seconds: '0')
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(CGI.unescapeHTML(response.body)).to include('Agent wait (seconds) must be greater than or equal to 1')
+      expect(AutomatoAgents::AccountSetting.count).to eq(0)
     end
 
     it 'shows a team that cannot serve its inbox as a form error instead of enabling the module' do

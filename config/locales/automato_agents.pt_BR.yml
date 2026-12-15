@@ -21,6 +21,7 @@ pt_BR:
         monthly_budget_brl: 'Orçamento mensal (R$)'
         usd_brl_rate: 'Câmbio do dólar (R$)'
         budget_policy: 'Política ao estourar o orçamento'
+        debounce_seconds: 'Espera do agente (segundos)'
         created_at: 'Criado em'
         updated_at: 'Atualizado em'
       automato_agents/team:

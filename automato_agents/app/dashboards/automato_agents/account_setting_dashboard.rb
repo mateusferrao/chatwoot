@@ -19,6 +19,7 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     monthly_budget_brl: Field::String.with_options(searchable: false),
     usd_brl_rate: Field::String.with_options(searchable: false),
     budget_policy: AutomatoAgents::BudgetPolicyField,
+    debounce_seconds: Field::Number.with_options(searchable: false),
     created_at: Field::DateTime,
     updated_at: Field::DateTime
   }.freeze
@@ -43,6 +44,7 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     usd_brl_rate
     budget_policy
     budget_exceeded_message
+    debounce_seconds
     created_at
     updated_at
   ].freeze
@@ -56,6 +58,7 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     usd_brl_rate
     budget_policy
     budget_exceeded_message
+    debounce_seconds
   ].freeze
 
   # the account of a setting does not change
