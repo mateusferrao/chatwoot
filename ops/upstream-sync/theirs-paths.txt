@@ -5,6 +5,9 @@
 # Gemfile.lock: gems antecipadas em relação ao upstream v4.20.1 por alertas do
 # bundle-audit. O develop do upstream já tem as mesmas versões (exceto
 # image_processing, lá em 2.2.2); depois do sync, rode o bundle-audit de novo.
+# Se o upstream ainda estiver abaixo de image_processing 2.3.1, reaplique o
+# upgrade: o bundle-audit não acusa a 2.2.2, mas ela perde as correções de
+# execução remota de código da 2.3.0/2.3.1.
 # - puma 7.2.3, rack-protection 4.2.2: GHSA-4v6q-hvv7-49h9, GHSA-pf75-2v58-7mxg,
 #   GHSA-r29j-38x9-qr26, GHSA-vvhm-j6m8-64cw.
 # - rack 3.2.9: GHSA-frgv-948x-h96g, GHSA-f7cc-57h7-qrcg, GHSA-58mf-c3jj-277p,
