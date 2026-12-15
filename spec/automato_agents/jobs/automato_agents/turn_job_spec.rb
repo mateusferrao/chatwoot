@@ -49,13 +49,13 @@ RSpec.describe AutomatoAgents::TurnJob do
     expect(Redis::Alfred.exists?(lock_key)).to be(false)
   end
 
-  it 'holds the conversation lock for 180 seconds during the turn and releases it afterwards' do
+  it 'holds the conversation lock for 300 seconds during the turn and releases it afterwards' do
     lock_ttl = nil
     allow(turn).to receive(:perform) { lock_ttl = Redis::Alfred.ttl(lock_key) }
 
     described_class.perform_now(conversation.id, 'current-token')
 
-    expect(lock_ttl).to be_within(2).of(180)
+    expect(lock_ttl).to be_within(2).of(300)
     expect(Redis::Alfred.exists?(lock_key)).to be(false)
   end
 

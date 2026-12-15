@@ -6,14 +6,15 @@ class AutomatoAgents::Llm::OpenRouterProvider
   DEFAULT_APP_URL = 'https://automato.pro'.freeze
   PROVIDER = :openrouter
 
-  # Turn time budget: TurnJob holds the conversation lock for 180 s and the lock is released
-  # without an owner check, so a turn must finish well before it (target: 120 s). RubyLLM sets
-  # Faraday's timeout, which net_http applies to connecting and to each read (it also bounds
-  # writing the small request body), so one attempt takes at most 20 s to connect + 20 s
-  # waiting for a response read; with one retry after at most RETRY_MAX_INTERVAL:
-  # (20 + 20) x 2 + 5 = 85 s. The echo agent makes a single call (Turn::MAX_TURNS), leaving
-  # ~35 s to record and send the reply. Caveat: the read timeout restarts on every chunk read,
-  # so a server that keeps trickling bytes can outlast it.
+  # Turn time budget: TurnJob holds the conversation lock for 300 s and the lock is released
+  # without an owner check, so a turn must finish well before it. RubyLLM sets Faraday's
+  # timeout, which net_http applies to connecting and to each read (it also bounds writing the
+  # small request body), so one attempt takes at most 20 s to connect + 20 s waiting for a
+  # response read; with one retry after at most RETRY_MAX_INTERVAL: (20 + 20) x 2 + 5 = 85 s per
+  # call. A turn makes the answer call (Turn::MAX_TURNS) and, when the conversation summary is
+  # updated (Conversations::Summarizer), a summary call first: ~170 s in the worst case, which
+  # leaves margin under the lock. Caveat: the read timeout restarts on every chunk read, so a
+  # server that keeps trickling bytes can outlast it.
   REQUEST_TIMEOUT = 20
   MAX_RETRIES = 1
   RETRY_MAX_INTERVAL = 5

@@ -2,17 +2,19 @@
 #
 # Table name: automato_agents_teams
 #
-#  id           :bigint           not null, primary key
-#  enabled      :boolean          default(FALSE), not null
-#  name         :string           not null
-#  created_at   :datetime         not null
-#  updated_at   :datetime         not null
-#  account_id   :bigint           not null
-#  agent_bot_id :bigint
+#  id                :bigint           not null, primary key
+#  enabled           :boolean          default(FALSE), not null
+#  name              :string           not null
+#  created_at        :datetime         not null
+#  updated_at        :datetime         not null
+#  account_id        :bigint           not null
+#  active_version_id :bigint
+#  agent_bot_id      :bigint
 #
 # Indexes
 #
 #  index_automato_agents_teams_on_account_id_and_name  (account_id,name) UNIQUE
+#  index_automato_agents_teams_on_active_version_id    (active_version_id)
 #  index_automato_agents_teams_on_agent_bot_id         (agent_bot_id)
 #
 class AutomatoAgents::Team < ApplicationRecord
@@ -25,6 +27,11 @@ class AutomatoAgents::Team < ApplicationRecord
   # that ran is disabled, not destroyed. Declared before the destroy callbacks so the check runs
   # first and nothing else happens.
   has_many :runs, class_name: 'AutomatoAgents::Run', dependent: :restrict_with_error, inverse_of: :team
+  # Versions are immutable (readonly), so they go with a destroyed team in SQL; the foreign key
+  # clears active_version_id as they go.
+  has_many :agent_versions, class_name: 'AutomatoAgents::AgentVersion', dependent: :delete_all, inverse_of: :team
+  # The agent configuration the turns use; nil until the first version is saved (default agent).
+  belongs_to :active_version, class_name: 'AutomatoAgents::AgentVersion', optional: true
 
   before_destroy :remove_agent_bot_links
   after_commit :provision, if: :saved_change_to_enabled?, on: [:create, :update]
@@ -32,6 +39,7 @@ class AutomatoAgents::Team < ApplicationRecord
 
   validates :name, presence: true, uniqueness: { scope: :account_id }
   validate :inboxes_belong_to_account
+  validate :active_version_of_team
   # Checked before saving an active team, so it is never left enabled with its links inactive. A
   # disabled team is not checked: disabling must always work.
   # It is checked before the team has its bot (provisioned after commit), hence switched_on?.
@@ -110,6 +118,12 @@ class AutomatoAgents::Team < ApplicationRecord
     return if inboxes.all? { |inbox| inbox.account_id == account_id }
 
     errors.add(:inboxes, :other_account)
+  end
+
+  def active_version_of_team
+    return if active_version.nil? || active_version.team_id == id
+
+    errors.add(:active_version, :other_team)
   end
 
   def inboxes_servable

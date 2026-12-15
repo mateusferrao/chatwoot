@@ -1,13 +1,13 @@
 # One agent turn of a conversation served by a team (TurnJob checks that and holds the
-# conversation lock): answers the customer messages not answered yet, recording the trace (Run
+# conversation lock): answers the customer messages not answered yet with the team agent, given
+# the conversation history and summary (AutomatoAgents::TurnContext), and records the trace (Run
 # and Steps) and the LLM usage. The account monthly budget is checked before calling the AI. On
 # any failure the customer gets the account fallback message and the conversation goes to
 # humans, so it never stays pending on the bot.
 class AutomatoAgents::Turn
-  # The echo agent has no tools, so one provider request answers it (see the time budget in
+  # The agent has no tools, so one provider request answers it (see the time budget in
   # AutomatoAgents::Llm::OpenRouterProvider).
   MAX_TURNS = 1
-  MAX_INPUT_MESSAGES = 20
 
   class BlankTextError < StandardError
   end
@@ -35,10 +35,11 @@ class AutomatoAgents::Turn
 
   private
 
-  # Messages that arrive while a turn runs are left for the next turn.
+  # Messages that arrive while a turn runs are left for the next turn. They count in the
+  # account history limit; older unanswered ones go into the summary.
   def unanswered_customer_messages
     AutomatoAgents::Chatwoot::UnansweredMessages.of(@conversation, @team.agent_bot_id)
-                                                .reorder(id: :desc).limit(MAX_INPUT_MESSAGES).to_a.reverse
+                                                .reorder(id: :desc).limit(@setting.history_messages_limit).to_a.reverse
   end
 
   def human_replies
@@ -65,7 +66,7 @@ class AutomatoAgents::Turn
     if policy == 'handoff'
       hand_off_over_budget
     else
-      answer(input, policy == 'cheaper_model' ? @setting.cheaper_model : @setting.default_model)
+      answer(messages, input, use_cheaper_model: policy == 'cheaper_model')
     end
   rescue StandardError => e
     fail_run(e)
@@ -115,10 +116,15 @@ class AutomatoAgents::Turn
     finish_run('succeeded')
   end
 
-  def answer(input, model)
+  def answer(messages, input, use_cheaper_model:)
+    # resolved before any request, so a missing key raises here
+    llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
+    turn_context = AutomatoAgents::TurnContext.new(run: @run, setting: @setting, llm_context: llm_context, messages: messages)
+    agent = turn_context.agent(use_cheaper_model: use_cheaper_model)
     llm_calls = []
-    result = run_agent(input, model, llm_calls)
-    record_llm_calls(input, llm_calls)
+    agent_started_at = Time.current
+    result = run_agent(llm_context, agent, input, turn_context.history_entries, llm_calls)
+    record_llm_calls(input, llm_calls, agent_started_at)
     raise result.error if result.error
     raise BlankTextError, 'the agent returned no text' if result.output.blank?
 
@@ -138,24 +144,22 @@ class AutomatoAgents::Turn
 
   # The callback only collects in memory: ai-agents swallows callback exceptions, so the usage
   # is persisted afterwards, where a failure reaches the fallback path.
-  def run_agent(input, model, llm_calls)
-    # resolved before running so a missing key raises here, without any request
-    llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
-    agent = AutomatoAgents::Agents::EchoBuilder.build(model: model)
+  def run_agent(llm_context, agent, input, history_entries, llm_calls)
     collect_llm_call = proc do |_agent_name, called_model, response|
       llm_calls << { model: called_model, response: response, finished_at: Time.current }
     end
 
     AutomatoAgents::Llm::ContextRunner.new(llm_context).run(
       agent, input,
+      context: { conversation_history: history_entries },
       registry: { agent.name => agent },
       max_turns: MAX_TURNS,
       callbacks: { llm_call_complete: [collect_llm_call] }
     )
   end
 
-  def record_llm_calls(input, llm_calls)
-    previous_finish = @run.started_at
+  def record_llm_calls(input, llm_calls, started_at)
+    previous_finish = started_at
     llm_calls.each do |call|
       record_llm_call(input, call, previous_finish)
       previous_finish = call[:finished_at]

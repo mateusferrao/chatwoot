@@ -154,6 +154,28 @@ RSpec.describe 'Super Admin automato agents account settings', type: :request do
       expect(setting.reload.debounce_seconds).to eq(30)
     end
 
+    it 'shows and edits the history messages limit of the account' do
+      setting = create(:automato_agents_account_setting, account: account, history_messages_limit: 12)
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}"
+      expect(response.body).to include('Messages in the history', '12')
+
+      update_setting(setting, history_messages_limit: '40')
+
+      expect(response).to redirect_to("/super_admin/automato_agents/account_settings/#{setting.id}")
+      expect(setting.reload.history_messages_limit).to eq(40)
+    end
+
+    it 'shows an invalid history messages limit as a form error' do
+      setting = create(:automato_agents_account_setting, account: account)
+
+      update_setting(setting, history_messages_limit: '101')
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(CGI.unescapeHTML(response.body)).to include('Messages in the history must be less than or equal to 100')
+      expect(setting.reload.history_messages_limit).to eq(20)
+    end
+
     it 'shows an invalid debounce as a form error' do
       setting = create(:automato_agents_account_setting, account: account)
 

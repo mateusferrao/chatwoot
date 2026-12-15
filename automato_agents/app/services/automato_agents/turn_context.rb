@@ -1,0 +1,46 @@
+# What the agent sees in a turn: the team agent (Agents::Builder) with the conversation summary in
+# its instructions, and the public messages before the ones it answers as history
+# (Chatwoot::ConversationHistory), within the account history limit. Bringing the summary up to
+# date is an AI call of its own, with the account cheaper model, recorded in the run.
+class AutomatoAgents::TurnContext
+  # messages: the unanswered customer messages the turn answers, oldest first
+  def initialize(run:, setting:, llm_context:, messages:)
+    @run = run
+    @setting = setting
+    @llm_context = llm_context
+    @messages = messages
+  end
+
+  def agent(use_cheaper_model:)
+    summary = AutomatoAgents::Conversations::Summarizer.new(run: @run, llm_context: @llm_context, model: @setting.cheaper_model)
+                                                       .summarize(conversation_state, history)
+    AutomatoAgents::Agents::Builder.build(
+      team: @run.team, setting: @setting, use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary
+    )
+  end
+
+  # The conversation_history of the run.
+  def history_entries
+    history.entries
+  end
+
+  private
+
+  def history
+    @history ||= AutomatoAgents::Chatwoot::ConversationHistory.new(
+      @run.conversation,
+      answering_ids: @messages.map(&:id),
+      limit: @setting.history_messages_limit - @messages.size,
+      summarized_through: conversation_state.summarized_through_message_id
+    )
+  end
+
+  def conversation_state
+    @conversation_state ||= AutomatoAgents::ConversationState.for(@run.conversation)
+  end
+
+  # The greeting guide only applies before the team bot first answers the conversation.
+  def first_reply?
+    !@run.conversation.messages.outgoing.exists?(sender_type: 'AgentBot', sender_id: @run.team.agent_bot_id)
+  end
+end

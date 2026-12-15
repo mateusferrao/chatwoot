@@ -1,0 +1,13 @@
+<%# Classes used here must also appear in a file Tailwind scans (tailwind.config.js does not list automato_agents/). %>
+<div class="flex flex-wrap items-center gap-2">
+  <% if field.data %>
+    <%= link_to t("automato_agents.super_admin.active_version.version", number: field.data.number, name: field.data.display_name),
+                [namespace, field.data] %>
+  <% else %>
+    <span class="text-n-slate-11"><%= t("automato_agents.super_admin.active_version.none") %></span>
+  <% end %>
+  <%= render "button", label: t("automato_agents.super_admin.active_version.configure"), variant: :secondary,
+                       url: new_super_admin_automato_agents_agent_version_path(team_id: field.team.id) %>
+  <%= render "button", label: t("automato_agents.super_admin.active_version.versions"), variant: :secondary,
+                       url: super_admin_automato_agents_agent_versions_path(team_id: field.team.id) %>
+</div>

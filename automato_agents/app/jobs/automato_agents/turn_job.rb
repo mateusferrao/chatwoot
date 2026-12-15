@@ -1,8 +1,10 @@
 class AutomatoAgents::TurnJob < ApplicationJob
   queue_as :automato_agents
 
-  # a turn is budgeted to finish in 120 s (see AutomatoAgents::Llm::OpenRouterProvider)
-  LOCK_TIMEOUT = 180
+  # A turn makes up to two AI calls (the conversation summary and the answer), each budgeted in
+  # AutomatoAgents::Llm::OpenRouterProvider. The lock outlives the worst case with margin: an
+  # expired lock would let the next turn answer the same messages again.
+  LOCK_TIMEOUT = 300
   LOCK_RETRY_DELAY = 5.seconds
 
   def perform(conversation_id, token)

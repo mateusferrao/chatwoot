@@ -10,6 +10,7 @@
 #  default_model           :string           default("google/gemini-3.1-flash-lite"), not null
 #  enabled                 :boolean          default(FALSE), not null
 #  fallback_message        :text             default("Desculpe, tive um problema por aqui. Vou te passar para alguém da nossa equipe."), not null
+#  history_messages_limit  :integer          default(20), not null
 #  monthly_budget_brl      :decimal(12, 2)
 #  usd_brl_rate            :decimal(10, 4)   default(5.5), not null
 #  created_at              :datetime         not null
@@ -36,6 +37,9 @@ class AutomatoAgents::AccountSetting < ApplicationRecord
   validates :default_model, :cheaper_model, :fallback_message, :budget_exceeded_message, :unsupported_input_message, presence: true
   # How long a turn waits for more messages of the customer (see AutomatoAgents::TurnScheduler).
   validates :debounce_seconds, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 60 }
+  # How many public messages a turn sends whole, counting the ones it answers; older ones go
+  # into the conversation summary (see AutomatoAgents::Chatwoot::ConversationHistory).
+  validates :history_messages_limit, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 100 }
   # Checked before the module is enabled, so the teams are never left enabled with their links
   # inactive. Disabling is not checked: it must always work.
   validate :teams_servable, if: -> { enabled? && will_save_change_to_enabled? }

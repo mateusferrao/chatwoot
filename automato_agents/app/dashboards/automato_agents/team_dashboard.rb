@@ -8,6 +8,8 @@ class AutomatoAgents::TeamDashboard < Administrate::BaseDashboard
     enabled: Field::Boolean,
     inboxes: AutomatoAgents::TeamInboxesField,
     agent_bot: Field::BelongsTo,
+    # the active agent version, with links to configure the agent and to its versions
+    active_version: AutomatoAgents::ActiveVersionField,
     created_at: Field::DateTime,
     updated_at: Field::DateTime
   }.freeze
@@ -26,6 +28,7 @@ class AutomatoAgents::TeamDashboard < Administrate::BaseDashboard
     name
     enabled
     inboxes
+    active_version
     agent_bot
     created_at
     updated_at
