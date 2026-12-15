@@ -135,6 +135,17 @@ RSpec.describe AutomatoAgents::Team do
       expect(inbox.reload.agent_bot_inbox).to be_inactive
     end
 
+    it 'is not created enabled, before it has its bot, while an inbox is linked to another bot' do
+      other_inbox = create(:inbox, account: account)
+      create(:agent_bot_inbox, inbox: other_inbox, agent_bot: create(:agent_bot, account: account))
+
+      new_team = described_class.new(account: account, name: 'Nova equipe', enabled: true, inboxes: [other_inbox])
+
+      expect(new_team.save).to be(false)
+      expect(new_team.errors[:base]).to include("The inbox '#{other_inbox.name}' is already linked to another bot. " \
+                                                'Remove that link before adding the inbox to an agent team.')
+    end
+
     it 'is always disabled, even while an inbox is linked to another bot' do
       team.update!(enabled: true)
       other_bot = create(:agent_bot, account: account)
@@ -204,6 +215,17 @@ RSpec.describe AutomatoAgents::Team do
       expect(team.reload).to be_active
 
       team.update!(enabled: false)
+      expect(team).not_to be_active
+    end
+
+    it 'is false once the team bot was deleted' do
+      create(:automato_agents_account_setting, account: account, enabled: true)
+      team.update!(enabled: true)
+      expect(team.reload).to be_active
+
+      team.agent_bot.destroy!
+
+      expect(team.reload).to have_attributes(enabled: true, agent_bot_id: nil)
       expect(team).not_to be_active
     end
   end

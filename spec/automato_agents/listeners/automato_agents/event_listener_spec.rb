@@ -177,6 +177,16 @@ RSpec.describe AutomatoAgents::EventListener do
       expect_handed_off
     end
 
+    it 'hands off a conversation left pending without owner after the team bot was deleted' do
+      conversation
+      team.reload.agent_bot.destroy!
+      expect(conversation.reload).to have_attributes(status: 'pending', assignee_agent_bot_id: nil, assignee_id: nil)
+
+      deliver_message(message_type: :incoming)
+
+      expect_handed_off
+    end
+
     it 'hands off a conversation of a disabled account that is still pending on the team bot' do
       conversation
       AutomatoAgents::AccountSetting.for(account).update!(enabled: false)
@@ -303,6 +313,130 @@ RSpec.describe AutomatoAgents::EventListener do
       deliver_message(message_type: :incoming)
 
       expect_handed_off
+    end
+  end
+
+  describe 'failures in the agent path' do
+    let(:async_dispatcher) { Rails.configuration.dispatcher.async_dispatcher }
+    let(:core_listeners) { async_dispatcher.listeners - [described_class.instance] }
+
+    before { allow(ChatwootExceptionTracker).to receive(:new).and_call_original }
+
+    # The listener runs inside the core EventDispatcherJob, after the core listeners: an error
+    # leaving it would make Sidekiq retry the job and run every core listener again.
+    it 'reports the error without failing the event dispatcher job nor running the core listeners twice' do
+      message = create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :incoming)
+      clear_enqueued_jobs
+      allow(AutomatoAgents::TurnScheduler).to receive(:schedule).and_raise(ActiveRecord::StatementInvalid, 'boom')
+      message_listeners = core_listeners.select { |listener| listener.respond_to?(:message_created) }
+      message_listeners.each { |listener| allow(listener).to receive(:message_created).and_call_original }
+
+      expect do
+        EventDispatcherJob.perform_now(Events::Types::MESSAGE_CREATED, Time.zone.now, message: message)
+      end.not_to raise_error
+
+      expect(message_listeners).not_to be_empty
+      expect(message_listeners).to all(have_received(:message_created).once)
+      expect(ChatwootExceptionTracker).to have_received(:new).with(an_instance_of(ActiveRecord::StatementInvalid), account: account)
+    end
+
+    it 'reports an error of the resolution handler without failing the event dispatcher job' do
+      allow(AutomatoAgents::ConversationState).to receive(:paused).and_raise(ActiveRecord::StatementInvalid, 'boom')
+
+      expect do
+        EventDispatcherJob.perform_now(Events::Types::CONVERSATION_RESOLVED, Time.zone.now, conversation: conversation)
+      end.not_to raise_error
+
+      expect(ChatwootExceptionTracker).to have_received(:new).with(an_instance_of(ActiveRecord::StatementInvalid), account: account)
+    end
+
+    it 'hands to humans a conversation taken by the team bot whose turn could not be scheduled' do
+      conversation.bot_handoff!
+      conversation.resolved!
+      allow(AutomatoAgents::TurnScheduler).to receive(:schedule).and_raise(Redis::CannotConnectError)
+
+      deliver_message(message_type: :incoming)
+
+      expect_handed_off
+      expect(ChatwootExceptionTracker).to have_received(:new).with(an_instance_of(Redis::CannotConnectError), account: anything)
+    end
+
+    it 'hands to humans a conversation paused by a human reply whose handoff failed' do
+      human = create(:user, account: account)
+      allow(AutomatoAgents::Conversations::PauseService).to receive(:new).and_wrap_original do |original, **arguments|
+        allow(arguments[:conversation]).to receive(:bot_handoff!).and_raise(ActiveRecord::Deadlocked)
+        original.call(**arguments)
+      end
+
+      deliver_message(message_type: :outgoing, sender: human, content: 'Oi, aqui é a Ana')
+
+      expect(AutomatoAgents::ConversationState.find_by(conversation_id: conversation.id)).to be_paused
+      expect(conversation.reload).to have_attributes(status: 'open', assignee_agent_bot_id: nil, ai_assignee: nil)
+      expect_no_turn_scheduled
+    end
+
+    it 'never raises, even when handing back to humans and loading the account fail too' do
+      message = Message.find(create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :incoming).id)
+      allow(AutomatoAgents::TurnScheduler).to receive(:schedule).and_raise(Redis::CannotConnectError)
+      allow(Conversation).to receive(:find_by).and_raise(ActiveRecord::ConnectionNotEstablished)
+      allow(Account).to receive(:find).and_raise(ActiveRecord::ConnectionNotEstablished)
+      allow(Account).to receive(:find_by).and_raise(ActiveRecord::ConnectionNotEstablished)
+
+      expect do
+        described_class.instance.message_created(Events::Base.new(Events::Types::MESSAGE_CREATED, Time.zone.now, message: message))
+      end.not_to raise_error
+
+      expect(ChatwootExceptionTracker).to have_received(:new).with(an_instance_of(ActiveRecord::ConnectionNotEstablished), account: nil)
+    end
+
+    it 'does not swallow interrupts' do
+      message = create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :incoming)
+      allow(AutomatoAgents::TurnScheduler).to receive(:schedule).and_raise(Interrupt)
+
+      expect do
+        described_class.instance.message_created(Events::Base.new(Events::Types::MESSAGE_CREATED, Time.zone.now, message: message))
+      end.to raise_error(Interrupt)
+    end
+  end
+
+  describe 'inboxes outside any team' do
+    let(:other_inbox) { create(:inbox, account: account) }
+    let(:other_conversation) { create(:conversation, account: account, inbox: other_inbox) }
+    let(:human) { create(:user, account: account) }
+
+    def sql_queries_of(&)
+      queries = []
+      callback = lambda do |_name, _started, _finished, _id, payload|
+        queries << payload[:sql] unless payload[:name] == 'SCHEMA' || payload[:cached]
+      end
+      ActiveSupport::Notifications.subscribed(callback, 'sql.active_record', &)
+      queries
+    end
+
+    # loaded the way EventDispatcherJob deserializes it: no association loaded
+    def event_for_message(sender:, **attributes)
+      message = build(:message, account: account, inbox: other_inbox, conversation: other_conversation, **attributes)
+      message.sender = sender
+      message.save!
+      Events::Base.new(Events::Types::MESSAGE_CREATED, Time.zone.now, message: Message.find(message.id))
+    end
+
+    it 'makes no query for outgoing messages not written by a person' do
+      bot_reply = event_for_message(message_type: :outgoing, sender: create(:agent_bot, account: account))
+      template = event_for_message(message_type: :outgoing, sender: nil)
+
+      expect(sql_queries_of { described_class.instance.message_created(bot_reply) }).to be_empty
+      expect(sql_queries_of { described_class.instance.message_created(template) }).to be_empty
+    end
+
+    it 'only looks the inbox team up for a human reply' do
+      reply = event_for_message(message_type: :outgoing, sender: human)
+
+      queries = sql_queries_of { described_class.instance.message_created(reply) }
+
+      expect(queries.size).to eq(1)
+      expect(queries.first).to include('automato_agents_teams')
+      expect(AutomatoAgents::ConversationState.count).to eq(0)
     end
   end
 end
