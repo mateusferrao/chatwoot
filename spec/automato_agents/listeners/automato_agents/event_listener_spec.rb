@@ -72,6 +72,44 @@ RSpec.describe AutomatoAgents::EventListener do
     expect(turn).to have_received(:perform).once
   end
 
+  # Seen in production: the customer wrote at 0 s, 0.5 s and 6.4 s. Before each message the turn
+  # jobs already due run, as Sidekiq would; only the job carrying the latest token runs a turn.
+  describe 'burst of messages written sentence by sentence' do
+    # incoming messages each turn sees when it runs
+    let(:turns) { [] }
+
+    before do
+      turn = instance_double(AutomatoAgents::Turn)
+      allow(turn).to receive(:perform) { turns << conversation.messages.incoming.count }
+      allow(AutomatoAgents::Turn).to receive(:new).and_return(turn)
+    end
+
+    def deliver_burst
+      start = Time.current
+      [0, 0.5, 6.4].each do |offset|
+        travel_to(start + offset.seconds, with_usec: true)
+        perform_enqueued_jobs(only: AutomatoAgents::TurnJob, at: Time.current)
+        deliver_message(message_type: :incoming, content: "Mensagem em #{offset} s")
+      end
+      travel_to(start + 1.minute, with_usec: true)
+      perform_enqueued_jobs(only: AutomatoAgents::TurnJob, at: Time.current)
+    end
+
+    it 'answers the three messages in a single turn with the default debounce of 8 seconds' do
+      deliver_burst
+
+      expect(turns).to eq([3])
+    end
+
+    it 'split the burst in two turns with the former debounce of 4 seconds' do
+      AutomatoAgents::AccountSetting.find_by!(account_id: account.id).update!(debounce_seconds: 4)
+
+      deliver_burst
+
+      expect(turns).to eq([2, 3])
+    end
+  end
+
   describe 'ignored messages' do
     it 'ignores the outgoing message sent by the team bot itself' do
       deliver_message(message_type: :outgoing, sender: team.reload.agent_bot, content: 'Resposta do bot')

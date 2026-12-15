@@ -307,7 +307,7 @@ As ferramentas são referenciadas por id. Plugins (Fase 3) registram fragmentos 
 ## 7. Comportamento do runtime
 
 **Turno:**
-- **Debounce:** espera alguns segundos configuráveis, agrupando rajadas de mensagens do WhatsApp.
+- **Debounce:** espera alguns segundos, configuráveis por conta (`debounce_seconds`, padrão 8 s), agrupando rajadas de mensagens do WhatsApp. Ver [`automato_agents/README.md`](../../../automato_agents/README.md#espera-do-agente-debounce).
 - **Lock por conversa** (`Redis::LockManager`): um turno por vez.
 - **Limites:** máximo de passos de IA por turno, de passagens entre especialistas por turno (ex.: 3) e de chamadas de ferramenta, com timeout por ferramenta.
 

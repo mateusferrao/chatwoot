@@ -84,7 +84,7 @@
 - Consome: `BaseListener` (método `message_created(event)`, `event.data[:message]`; o evento sai de `after_create_commit` e chega via `EventDispatcherJob`), `Redis::Alfred` (`setex`, `get`), `Redis::LockManager#with_lock(key, timeout)`.
 - Produz:
   - `EventListener#message_created(event)`: agenda turno quando **todas**: mensagem `incoming`, não privada; conversa `pending`; `conversation.assignee_agent_bot_id` = bot de uma equipe `active?` dessa inbox; estado da conversa não pausado (0.6). Caso contrário, ignora.
-  - `TurnScheduler.schedule(conversation)`: grava token aleatório em `AUTOMATO_AGENTS::TURN_TOKEN::<conversation_id>` (`setex`, TTL 600 s) e enfileira `TurnJob.set(wait: 4.seconds).perform_later(conversation.id, token)`.
+  - `TurnScheduler.schedule(conversation)`: grava token aleatório em `AUTOMATO_AGENTS::TURN_TOKEN::<conversation_id>` (`setex`, TTL 600 s) e enfileira `TurnJob.set(wait: 4.seconds).perform_later(conversation.id, token)`. *(Depois: a espera passou a ser configurável por conta, `debounce_seconds`, padrão 8 s; ver [`automato_agents/README.md`](../../../automato_agents/README.md#espera-do-agente-debounce).)*
   - `TurnJob#perform(conversation_id, token)`: descarta se o token atual ≠ `token` (mensagem mais nova vai gerar outro job); senão `Redis::LockManager.new.with_lock("AUTOMATO_AGENTS::TURN_LOCK::#{id}", 180)` { `AutomatoAgents::Turn.new(conversation).perform` }; se a trava não foi obtida, reenfileira com `wait: 5.seconds` mantendo o token.
   - `Turn#perform`: nesta fatia só registra no log `[AutomatoAgents] turno conversation=<id>`; implementação real em 0.5.
 
