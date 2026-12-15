@@ -110,12 +110,22 @@ Escopo decidido pelo usuário em 15/12/2026:
 | 1.8 | P | **Formato WhatsApp:** markdown → formatação do WhatsApp, quebra de respostas longas, sem tabelas nem links quebrados | Saída legível no celular |
 | 1.9 | M | **Playground no Super Admin:** conversar com o agente da conta sem passar pelo WhatsApp, vendo trechos usados, custo e passos. Aceita anexos | Teste antes de ligar a conta |
 | 1.10 | P | **Rastro no Super Admin:** runs e steps por conversa (somente leitura), com filtros por conta, status e período | Diagnóstico sem pgWeb |
-| 1.11 | P | **Go-live:** conta laboratório com base real → primeiro cliente só atendendo (sem ações) | Cliente atendido em produção |
+| 1.11 | M | **Custos e spread:** todo gasto vai para o ledger `usage_entries`, com `kind` (chat, transcrição, visão, OCR por página, embedding de ingestão e de consulta) e custo real em USD. O **custo cobrado** é o real × (1 + **spread configurável por conta**), em BRL. Relatório por conta, período e tipo no Super Admin; a tela do cliente vem na Fase 2 | Cada tipo de gasto aparece com custo real e cobrado |
+| 1.12 | P | **Go-live:** conta laboratório com base real → primeiro cliente só atendendo (sem ações) | Cliente atendido em produção |
 
-**A decidir no plano detalhado da Fase 1** (sem assumir):
-- **Leitura de DOCX e XLSX:** não há gem no `Gemfile.lock` (só `csv`; os dois formatos são ZIP + XML). As opções são uma dependência nova e mantida, como `rubyzip`, seguindo a regra de dependências, ou mandar o arquivo a um modelo que o leia.
-- **PDF:** leitura nativa pelo modelo, ou extração local.
-- **Embeddings:** provedor e modelo.
+**Decidido em 15/12/2026** (o usuário escolheu entre opções pesquisadas):
+- **Mídia do cliente:** cada anexo vira texto **uma vez**, pela porta Media, com um modelo multimodal barato.
+  - Áudio → transcrição gravada em `attachment.meta['transcribed_text']`, que o atendente vê.
+  - Imagem → descrição.
+  - O agente trabalha só com texto.
+  - Se o Gemini não aceitar o OGG/Opus do WhatsApp (o spike da 1.4 confirma), a transcrição usa um modelo STT dedicado.
+- **DOCX e XLSX:** leitor próprio com `rubyzip` + Nokogiri, que já existe.
+  - Proteção contra zip bomb: limite de tamanho descompactado e de quantidade de entradas.
+  - A gem nova precisa ser reaplicada no `Gemfile.lock` a cada sync; isso vai registrado em `ops/upstream-sync/theirs-paths.txt`.
+- **PDF:** OCR da Mistral (engine `mistral-ocr` do OpenRouter), tanto na base de conhecimento quanto nos PDFs enviados pelo cliente. O custo por página entra no ledger.
+- **Busca:** embeddings `openai/text-embedding-3-small` via OpenRouter + **busca híbrida** (pgvector + full-text `portuguese` do Postgres). O modelo de embedding fica gravado em cada trecho.
+- **Todos os modelos configuráveis no Super Admin**, com os padrões acima: chat padrão, chat econômico, mídia (transcrição/visão), engine de PDF e embedding. Trocar o modelo de embedding exige reindexar a base; o Super Admin avisa e dispara a reindexação.
+- **Custos visíveis e cobráveis:** IA, OCR, transcrição e embeddings, com spread configurável por conta (fatia 1.11). O spike confirma se o custo informado pelo OpenRouter já inclui a taxa do OCR.
 
 **Fase 2: agente que faz coisas**
 
@@ -463,4 +473,7 @@ Nome exato de classes e arquivos, chunking/embedding (modelo e dimensão), tempo
 - **Regras de passagem para humano:** todas configuráveis — pedido explícito, "não sei", temas sensíveis, fora do horário.
 - **Espera do agente:** passou a ser configurável por conta (`debounce_seconds`, padrão 8 s, PR #17).
 - **Método:** ciclo por tamanho da fatia (seção E).
+- **Mídia, documentos, PDF e busca:** converter cada anexo em texto uma vez; DOCX e XLSX com rubyzip + Nokogiri; PDF com o OCR da Mistral; `text-embedding-3-small` com busca híbrida.
+- **Todos os modelos configuráveis no Super Admin.**
+- **Custo completo e cobrável, com spread por conta** (fatia 1.11).
 
