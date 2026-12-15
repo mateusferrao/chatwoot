@@ -3,6 +3,8 @@
 > **Status:** aprovado em 25/11/2026. Fonte de verdade da camada de agentes do fork. Mudanças de escopo passam por atualização deste documento.
 >
 > Execução: fatias testáveis com revisão independente (seção E). Progresso por fatia nos PRs.
+>
+> **Revisão do roadmap em 15/12/2026** (decisão do usuário, depois da Fase 0 validada em produção): primeiro um agente que **atende bem**, com boa base de conhecimento e que entende qualquer mensagem (texto, áudio, imagem, documento). As **ações** (agenda, ferramentas, procedimentos, especialistas) vêm depois. Ver seções 9 e 12.
 
 
 ## E. Método de execução: fatias testáveis + revisão independente
@@ -10,6 +12,19 @@
 > "Implementação por fatias testáveis: implementação → revisão → achou erro? Volta para a implementação. Subagentes independentes para revisão."
 
 Segue a skill superpowers:subagent-driven-development, adaptada ao fork.
+
+**Ajuste de 15/12/2026 (decisão do usuário): o ciclo depende do tamanho da fatia.** Cada fatia da tabela leva um tamanho: **P**, **M** ou **G**.
+
+| Tamanho | Quando | Ciclo |
+|---|---|---|
+| **P** (pequena) | Menos de ~200 linhas, sem segurança | Implementação direta, specs afetadas + rubocop, PR. O CI é a rede; no máximo uma revisão rápida só do diff |
+| **M** (média) | Feature de uma camada | Implementação direta + **um** revisor independente, numa rodada |
+| **G** (grande ou sensível) | Credenciais, SSRF, ferramentas externas, orçamento, procedimentos, telas novas | O ciclo completo descrito abaixo |
+
+Para cortar tempo dentro do ciclo:
+1. Usar uma worktree CE fixa e reaproveitá-la, em vez de criar uma por fatia.
+2. Rodar localmente só as specs relevantes; a suíte completa fica para o CI.
+3. Agrupar fatias pequenas no mesmo PR e na mesma imagem.
 
 **Ciclo por fatia:**
 1. **Brief da fatia** (arquivo no workspace): objetivo, escopo, arquivos, critérios de aceite e testes obrigatórios. É a única fonte de requisitos para quem implementa.
@@ -75,27 +90,56 @@ Cada fatia entrega algo verificável por teste automatizado. Quando indicado, ta
 | 0.7 | SSRF própria, credenciais criptografadas, orçamento com as 3 políticas | Rede privada bloqueada; estouro por política |
 | 0.8 | Produção: serviço `chatwoot-agents` no Easypanel, conta laboratório, medição de RAM | Eco respondendo no número de teste |
 
-**Fase 1: primeiro cliente (clínicas)**
+**Fase 1: agente que atende bem** (base de conhecimento + entende qualquer mensagem)
 
-| # | Fatia |
-|---|---|
-| 1.1 | Documento de configuração + JSON Schema + rascunho/publicar/versões/rollback (API) |
-| 1.2 | Permissão por campo (`field_policies`) + políticas Super Admin × Administrador na API |
-| 1.3 | Especialistas com `ai-agents` (transferir/consultar, persona visível, limite de passagens, especialista ativo) |
-| 1.4 | Fatos confirmados + histórico com resumo |
-| 1.5 | Conhecimento: arquivos + FAQ, ingestão (extrair, dividir, embedding), busca pgvector com citação |
-| 1.6 | Guardrail "só da base" + conteúdo como dado (anti-injeção) + formato WhatsApp (`input_select`) |
-| 1.7 | Ferramentas HTTP (definição, autenticação, timeout, SSRF, credenciais, modo simulado) |
-| 1.8 | Ações no Chatwoot (etiquetas, atributos, notas, contato) + transferência para humano por regras e horário |
-| 1.9 | Procedimento-formulário (campos tipados, validadores, confirmação) |
-| 1.10 | Procedimento em etapas (máquina de estados, ramos, lista, aprovação humana, retomada) |
-| 1.11 | Spike Clinicorp (credenciais de teste) → ferramentas e configuração de referência da clínica |
-| 1.12 | Entrada de áudio, imagem e PDF (porta Media) |
-| 1.13 | Telas de Configurações (equipe, especialistas, conhecimento, ferramentas, regras, orçamento) com campos travados + publicar, versões, diff e rollback |
-| 1.14 | Playground (API + tela, ferramentas simuladas) |
-| 1.15 | Painel "o que o agente fez" na conversa (+ pausar/devolver) |
-| 1.16 | Uso e custo básico (tela) |
-| 1.17 | Go-live: conta laboratório → clínica de teste → cliente |
+Escopo decidido pelo usuário em 15/12/2026:
+- **Um agente só por equipe**, com persona, tom e instruções configuráveis; os especialistas ficam para a Fase 2.
+- **Só a Automato** edita a configuração e a base de conhecimento, **no Super Admin**. A tela para o cliente fica para a Fase 2.
+- **Fontes de conhecimento:** arquivos PDF, DOCX, TXT, XLSX e CSV, além de perguntas frequentes (FAQ) digitadas.
+- **Passagem para humano:** todas as regras são configuráveis — o cliente pede um humano, o agente não sabe a resposta, temas sensíveis, fora do horário de atendimento.
+
+| # | Tam. | Fatia | Prova |
+|---|---|---|---|
+| 1.1 | P | **Robustez antes de cliente real:** rede de segurança para conversas `pending` paradas e runs `running` órfãos (I1). Na mídia sem texto, mensagem configurável em vez de "tive um problema" (I4); fica até a 1.4 chegar | Conversa parada volta para humanos; run órfão fecha |
+| 1.2 | M | **Configuração do agente no Super Admin:** nome, persona, tom, instruções, saudação, modelo do catálogo e limites de tamanho da resposta. Cada salvamento gera uma **versão imutável** com autor e data, e é possível **voltar a uma versão anterior** | Turno usa a versão ativa; rollback restaura |
+| 1.3 | P | **Histórico da conversa:** as últimas N mensagens com papéis (cliente, agente, humano), mais um **resumo** quando a conversa fica longa | Agente responde com contexto; custo de tokens limitado |
+| 1.4 | G | **Entende qualquer mensagem (porta Media):** áudio → transcrição; imagem → descrição/visão; PDF/DOCX/TXT/XLSX/CSV do cliente → texto. Limites de tamanho, páginas e duração; custo no ledger; mensagem configurável quando não suportado ou acima do limite. **Spike primeiro:** quais modelos do OpenRouter aceitam áudio, imagem e PDF nativamente, e o custo de cada um | Áudio, foto e PDF reais respondidos corretamente |
+| 1.5 | G | **Base de conhecimento, ingestão:** fontes (arquivo via Active Storage, ou FAQ) cadastradas no Super Admin. Job de ingestão: extrair o texto, dividir em trechos, gerar embeddings e gravar em pgvector (`neighbor`). Status por fonte (processando, pronto, erro), reprocessar, apagar. **Spike primeiro:** modelo e dimensão de embedding via OpenRouter ou outro provedor da porta | Fonte de cada formato vira trechos pesquisáveis |
+| 1.6 | M | **Resposta com base:** busca semântica (top-k + limiar) entra no contexto como **dado, nunca instrução**. Guardrail "só da base" para preço, prazo e política. Sem trecho relevante: "não sei" configurável. Trechos usados gravados no rastro | Pergunta coberta → resposta fiel; não coberta → não inventa |
+| 1.7 | M | **Regras de passagem para humano, todas configuráveis:** pedido explícito; não sabe (repetido N vezes ou na 1ª); lista de temas sensíveis; fora do horário (reaproveita o horário de atendimento da inbox do Chatwoot). Mensagem por regra; time ou agente de destino | Cada regra dispara a passagem com a mensagem certa |
+| 1.8 | P | **Formato WhatsApp:** markdown → formatação do WhatsApp, quebra de respostas longas, sem tabelas nem links quebrados | Saída legível no celular |
+| 1.9 | M | **Playground no Super Admin:** conversar com o agente da conta sem passar pelo WhatsApp, vendo trechos usados, custo e passos. Aceita anexos | Teste antes de ligar a conta |
+| 1.10 | P | **Rastro no Super Admin:** runs e steps por conversa (somente leitura), com filtros por conta, status e período | Diagnóstico sem pgWeb |
+| 1.11 | M | **Custos e spread:** todo gasto vai para o ledger `usage_entries`, com `kind` (chat, transcrição, visão, OCR por página, embedding de ingestão e de consulta) e custo real em USD. O **custo cobrado** é o real × (1 + **spread configurável por conta**), em BRL. Relatório por conta, período e tipo no Super Admin; a tela do cliente vem na Fase 2 | Cada tipo de gasto aparece com custo real e cobrado |
+| 1.12 | P | **Go-live:** conta laboratório com base real → primeiro cliente só atendendo (sem ações) | Cliente atendido em produção |
+
+**Decidido em 15/12/2026** (o usuário escolheu entre opções pesquisadas):
+- **Mídia do cliente:** cada anexo vira texto **uma vez**, pela porta Media, com um modelo multimodal barato.
+  - Áudio → transcrição gravada em `attachment.meta['transcribed_text']`, que o atendente vê.
+  - Imagem → descrição.
+  - O agente trabalha só com texto.
+  - Se o Gemini não aceitar o OGG/Opus do WhatsApp (o spike da 1.4 confirma), a transcrição usa um modelo STT dedicado.
+- **DOCX e XLSX:** leitor próprio com `rubyzip` + Nokogiri, que já existe.
+  - Proteção contra zip bomb: limite de tamanho descompactado e de quantidade de entradas.
+  - A gem nova precisa ser reaplicada no `Gemfile.lock` a cada sync; isso vai registrado em `ops/upstream-sync/theirs-paths.txt`.
+- **PDF:** OCR da Mistral (engine `mistral-ocr` do OpenRouter), tanto na base de conhecimento quanto nos PDFs enviados pelo cliente. O custo por página entra no ledger.
+- **Busca:** embeddings `openai/text-embedding-3-small` via OpenRouter + **busca híbrida** (pgvector + full-text `portuguese` do Postgres). O modelo de embedding fica gravado em cada trecho.
+- **Todos os modelos configuráveis no Super Admin**, com os padrões acima: chat padrão, chat econômico, mídia (transcrição/visão), engine de PDF e embedding. Trocar o modelo de embedding exige reindexar a base; o Super Admin avisa e dispara a reindexação.
+- **Custos visíveis e cobráveis:** IA, OCR, transcrição e embeddings, com spread configurável por conta (fatia 1.11). O spike confirma se o custo informado pelo OpenRouter já inclui a taxa do OCR.
+
+**Fase 2: agente que faz coisas**
+
+| # | Tam. | Fatia |
+|---|---|---|
+| 2.1 | G | Ferramentas HTTP: definição, autenticação, timeout, SSRF própria, credenciais criptografadas, modo simulado |
+| 2.2 | M | Ações no Chatwoot: etiquetas, atributos, notas, dados do contato |
+| 2.3 | G | Especialistas com `ai-agents`: transferir e consultar, persona visível, limite de passagens, especialista ativo, fatos confirmados |
+| 2.4 | G | Procedimento-formulário: campos tipados, validadores, confirmação |
+| 2.5 | G | Procedimento em etapas: máquina de estados, ramos, lista, aprovação humana, retomada |
+| 2.6 | M | Spike Clinicorp (credenciais de teste) → ferramentas e configuração de referência de clínica com agendamento |
+| 2.7 | G | Telas de Configurações para o cliente, com permissão por campo (`field_policies`), rascunho/publicar, versões, diff e rollback |
+| 2.8 | M | Painel "o que o agente fez" na conversa, com pausar e devolver ao agente |
+| 2.9 | P | Uso e custo por conta (tela) |
 
 O plano detalhado de cada fase (briefs com arquivos, testes e critérios exatos) sai pela skill superpowers:writing-plans antes de cada fase.
 
@@ -367,9 +411,10 @@ Credenciais e ferramentas ficam isoladas por especialista.
 | Fase | Entrega | Em produção quando |
 |---|---|---|
 | **0. Fundação** | Engine, tabelas, listener + fila/processo `chatwoot-agents`, porta de IA (OpenRouter via ruby_llm), ledger de custo, criptografia de credenciais, SSRF, interruptor, regra "humano escreveu → pausa", AgentBot por equipe | Um agente "eco" de teste responde numa conta laboratório |
-| **1. Primeiro cliente (clínicas)** | Spike da API Clinicorp (teste), especialistas (transferir/consultar), fatos, conhecimento (arquivos + FAQ, pgvector) + guardrail "só da base", procedimento-formulário **e procedimento em etapas**, ferramentas HTTP, ações Chatwoot, regras de transferência + horário, áudio/imagem/PDF, painel na conversa, telas com permissão por campo, versões/rollback, playground, orçamento configurável | Agente de clínica agendando de ponta a ponta na conta laboratório e depois no cliente |
-| **2. Autonomia** | Proativo (follow-up, webhook de evento externo, lembretes, templates), memória resumida, MCP remoto | |
-| **3. Escala comercial** | Plugins de nicho em código, BYOK, relatório de custo com margem/faturamento, revisão de conversas, OpenTelemetry e alertas | |
+| **1. Agente que atende bem** | Configuração do agente com versões, histórico com resumo, entrada de áudio/imagem/documentos, base de conhecimento (PDF, DOCX, TXT, XLSX, CSV, FAQ) com pgvector e guardrail "só da base", regras de passagem para humano configuráveis (inclui horário), formato WhatsApp, playground e rastro no Super Admin | Primeiro cliente atendido só com conhecimento, sem ações |
+| **2. Agente que faz coisas** | Ferramentas HTTP, ações no Chatwoot, especialistas, procedimentos (formulário e etapas), Clinicorp, telas de Configurações para o cliente com permissão por campo, painel na conversa, uso e custo | Agente de clínica agendando de ponta a ponta |
+| **3. Autonomia** | Proativo (follow-up, webhook de evento externo, lembretes, templates), memória resumida, MCP remoto | |
+| **4. Escala comercial** | Plugins de nicho em código, BYOK, relatório de custo com margem/faturamento, revisão de conversas, OpenTelemetry e alertas | |
 
 ## 10. Verificação
 
@@ -420,3 +465,15 @@ Nome exato de classes e arquivos, chunking/embedding (modelo e dimensão), tempo
   - Concorrência baixa (ex.: 3) e limite de memória no Easypanel.
   - Se a RAM da VPS não comportar, a fila roda no `chatwoot-sidekiq` atual, com prioridade baixa. A medição acontece na Fase 0.
 - **Mínimo para o go-live do 1º cliente:** a Fase 1 inteira, como o usuário aprovou.
+
+**Revisão do roadmap (15/12/2026, decisões do usuário):**
+- **Ordem:** primeiro o agente que atende bem; depois o que age. O Clinicorp e o procedimento em etapas passam para a Fase 2.
+- **Etapa 1:** um agente só, com a configuração e a base editadas só pela Automato, no Super Admin.
+- **Fontes da etapa 1:** PDF, DOCX, TXT, XLSX, CSV e FAQ. Páginas de site ficam fora por ora.
+- **Regras de passagem para humano:** todas configuráveis — pedido explícito, "não sei", temas sensíveis, fora do horário.
+- **Espera do agente:** passou a ser configurável por conta (`debounce_seconds`, padrão 8 s, PR #17).
+- **Método:** ciclo por tamanho da fatia (seção E).
+- **Mídia, documentos, PDF e busca:** converter cada anexo em texto uma vez; DOCX e XLSX com rubyzip + Nokogiri; PDF com o OCR da Mistral; `text-embedding-3-small` com busca híbrida.
+- **Todos os modelos configuráveis no Super Admin.**
+- **Custo completo e cobrável, com spread por conta** (fatia 1.11).
+
