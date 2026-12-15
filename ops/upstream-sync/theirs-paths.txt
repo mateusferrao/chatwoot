@@ -2,7 +2,27 @@
 # segurança antecipada) e em que a versão do UPSTREAM deve prevalecer num
 # conflito de merge. O script resolve com "--theirs" e pede para revalidar.
 #
-# Gemfile.lock: puma 7.2.3 e rack-protection 4.2.2 antecipados em relação ao
-# upstream v4.20.1 por alertas do bundle-audit (GHSA-4v6q-hvv7-49h9,
-# GHSA-pf75-2v58-7mxg, GHSA-r29j-38x9-qr26, GHSA-vvhm-j6m8-64cw).
+# Gemfile.lock: gems antecipadas em relação ao upstream v4.20.1 por alertas do
+# bundle-audit. O develop do upstream já tem as mesmas versões (exceto
+# image_processing, lá em 2.2.2); depois do sync, rode o bundle-audit de novo.
+# Se o upstream ainda estiver abaixo de image_processing 2.3.1, reaplique o
+# upgrade: o bundle-audit não acusa a 2.2.2, mas ela perde as correções de
+# execução remota de código da 2.3.0/2.3.1.
+# - puma 7.2.3, rack-protection 4.2.2: GHSA-4v6q-hvv7-49h9, GHSA-pf75-2v58-7mxg,
+#   GHSA-r29j-38x9-qr26, GHSA-vvhm-j6m8-64cw.
+# - rack 3.2.9: GHSA-frgv-948x-h96g, GHSA-f7cc-57h7-qrcg, GHSA-58mf-c3jj-277p,
+#   GHSA-mhj6-xc86-54m8, GHSA-r243-pfwh-7rpx.
+# - websocket-driver 0.9.2 e websocket-extensions 0.3.0: GHSA-5qm2-87xf-x3ff,
+#   GHSA-7c6x-34q5-4g2j, GHSA-pf93-24xc-xgxc, GHSA-q3c8-h5pg-2836,
+#   GHSA-xr87-hm5c-qpwp.
+# - oauth2 2.1.0 (+ anonymous_loader 0.1.5, auth-sanitizer 0.2.5, snaky_hash
+#   2.0.9, version_gem 1.1.17): GHSA-h4fh-g8xf-8255.
+# - image_processing 2.3.1 (sai mini_magick; o Active Storage usa ruby-vips):
+#   GHSA-jm85-wxjw-3vv5, GHSA-v99p-m5vm-fqqc.
+# - addressable 2.10.0: GHSA-q5vw-6v74-fg2g, GHSA-jrfq-gw62-2f3j,
+#   GHSA-xfg6-27c4-wr4r, GHSA-grhv-8jgq-r74x, GHSA-xj9m-f88p-5j38,
+#   GHSA-h78h-gj97-g737, GHSA-fccw-gx6q-mh6c, GHSA-x378-rg7m-2c49,
+#   GHSA-cwmp-x65r-27fv, GHSA-c7j3-jq7p-v3pr, GHSA-qg8x-qm93-fw27,
+#   GHSA-v6hg-69pc-4f3f, GHSA-qrq6-rcpx-pmm6, GHSA-mrrj-5mhw-rcf2.
+# - grpc 1.86.0: GHSA-p3vr-xp4c-r8fh.
 Gemfile.lock
