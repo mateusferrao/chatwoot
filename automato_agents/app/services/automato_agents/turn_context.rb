@@ -15,7 +15,7 @@ class AutomatoAgents::TurnContext
     summary = AutomatoAgents::Conversations::Summarizer.new(run: @run, llm_context: @llm_context, model: @setting.cheaper_model)
                                                        .summarize(conversation_state, history)
     AutomatoAgents::Agents::Builder.build(
-      team: @run.team, setting: @setting, use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary
+      run: @run, setting: @setting, use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary
     )
   end
 
