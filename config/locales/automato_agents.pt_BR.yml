@@ -27,6 +27,9 @@ pt_BR:
         unsupported_input_message: 'Mensagem para mensagens sem texto'
         debounce_seconds: 'Espera do agente (segundos)'
         history_messages_limit: 'Mensagens no histórico'
+        media_model: 'Modelo de mídia (áudio, imagem e PDF)'
+        pdf_engine: 'Leitor de PDF'
+        media_max_file_mb: 'Maior arquivo de mídia (MB)'
         created_at: 'Criado em'
         updated_at: 'Atualizado em'
       automato_agents/team:

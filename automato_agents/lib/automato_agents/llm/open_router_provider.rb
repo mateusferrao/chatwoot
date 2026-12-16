@@ -9,21 +9,39 @@ class AutomatoAgents::Llm::OpenRouterProvider
   # Turn time budget: TurnJob holds the conversation lock for 300 s and the lock is released
   # without an owner check, so a turn must finish well before it. RubyLLM sets Faraday's
   # timeout, which net_http applies to connecting and to each read (it also bounds writing the
-  # small request body), so one attempt takes at most 20 s to connect + 20 s waiting for a
-  # response read; with one retry after at most RETRY_MAX_INTERVAL: (20 + 20) x 2 + 5 = 85 s per
-  # call. A turn makes the answer call (Turn::MAX_TURNS) and, when the conversation summary is
-  # updated (Conversations::Summarizer), a summary call first: ~170 s in the worst case, which
-  # leaves margin under the lock. Caveat: the read timeout restarts on every chunk read, so a
-  # server that keeps trickling bytes can outlast it.
+  # request body), so one attempt takes at most timeout to connect + timeout waiting for a
+  # response read.
+  # - Chat calls (#context): with one retry after at most RETRY_MAX_INTERVAL,
+  #   (20 + 20) x 2 + 5 = 85 s per call. A turn makes the answer call (Turn::MAX_TURNS) and, when
+  #   the conversation summary is updated (Conversations::Summarizer), a summary call first:
+  #   ~170 s in the worst case.
+  # - Media calls (#media_context, AutomatoAgents::Media::Converter): no retry, (40 + 40) = 80 s
+  #   per call. No conversion starts once Media::TurnInput::MEDIA_TIME_BUDGET (30 s) has passed,
+  #   so the media of a turn take at most ~30 + 80 = 110 s, whatever the number of attachments.
+  # Together, ~280 s in the very worst case, under the lock. Caveat: the read timeout restarts
+  # on every chunk read, so a server that keeps trickling bytes can outlast it.
   REQUEST_TIMEOUT = 20
   MAX_RETRIES = 1
   RETRY_MAX_INTERVAL = 5
+  # A transcription or a PDF read answers in one longer response: a longer timeout, no retry.
+  MEDIA_REQUEST_TIMEOUT = 40
 
   def initialize(account:)
     @account = account
   end
 
   def context
+    build_context(request_timeout: REQUEST_TIMEOUT, max_retries: MAX_RETRIES)
+  end
+
+  # For the calls that turn media into text (AutomatoAgents::Media::Converter).
+  def media_context
+    build_context(request_timeout: MEDIA_REQUEST_TIMEOUT, max_retries: 0)
+  end
+
+  private
+
+  def build_context(request_timeout:, max_retries:)
     api_key = ENV.fetch(API_KEY_ENV, nil)
     if api_key.blank?
       Rails.logger.error("[AutomatoAgents] #{API_KEY_ENV} is not set; account=#{@account.id} cannot call OpenRouter")
@@ -32,21 +50,15 @@ class AutomatoAgents::Llm::OpenRouterProvider
 
     RubyLLM.context do |config|
       configure_openrouter(config, api_key)
-      configure_time_budget(config)
+      config.request_timeout = request_timeout
+      config.max_retries = max_retries
+      config.retry_max_interval = RETRY_MAX_INTERVAL
     end
   end
-
-  private
 
   def configure_openrouter(config, api_key)
     config.openrouter_api_key = api_key
     config.openrouter_app_name = APP_NAME
     config.openrouter_app_url = ENV.fetch('FRONTEND_URL', nil).presence || DEFAULT_APP_URL
-  end
-
-  def configure_time_budget(config)
-    config.request_timeout = REQUEST_TIMEOUT
-    config.max_retries = MAX_RETRIES
-    config.retry_max_interval = RETRY_MAX_INTERVAL
   end
 end

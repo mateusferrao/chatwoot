@@ -200,6 +200,36 @@ RSpec.describe 'Super Admin automato agents account settings', type: :request do
       expect(AutomatoAgents::AccountSetting.count).to eq(0)
     end
 
+    it 'shows and edits the media settings of the account' do
+      setting = create(:automato_agents_account_setting, account: account)
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}"
+      expect(response.body).to include('Media model (audio, image and PDF)', 'google/gemini-2.5-flash-lite', 'PDF engine', 'Native',
+                                       'Largest media file (MB)')
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}/edit"
+      expect(response.body).to include('automato_agents_account_setting[media_model]', 'automato_agents_account_setting[media_max_file_mb]',
+                                       '<option selected="selected" value="native">Native</option>',
+                                       '<option value="mistral-ocr">Mistral Ocr</option>')
+
+      update_setting(setting, media_model: 'google/gemini-3.1-flash-lite', pdf_engine: 'mistral-ocr', media_max_file_mb: '10')
+
+      expect(response).to redirect_to("/super_admin/automato_agents/account_settings/#{setting.id}")
+      expect(setting.reload).to have_attributes(media_model: 'google/gemini-3.1-flash-lite', pdf_engine: 'mistral-ocr', media_max_file_mb: 10)
+    end
+
+    it 'shows invalid media settings as form errors' do
+      setting = create(:automato_agents_account_setting, account: account)
+
+      update_setting(setting, media_model: '', pdf_engine: 'tesseract', media_max_file_mb: '51')
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(CGI.unescapeHTML(response.body)).to include("Media model (audio, image and PDF) can't be blank",
+                                                         'PDF engine is not included in the list',
+                                                         'Largest media file (MB) must be less than or equal to 50')
+      expect(setting.reload).to have_attributes(pdf_engine: 'native', media_max_file_mb: 20)
+    end
+
     it 'shows a team that cannot serve its inbox as a form error instead of enabling the module' do
       create(:automato_agents_team_inbox, team: team, inbox: inbox)
       create(:agent_bot_inbox, inbox: inbox, agent_bot: create(:agent_bot, account: account), account: account)

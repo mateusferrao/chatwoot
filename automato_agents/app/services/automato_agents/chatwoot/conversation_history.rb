@@ -4,7 +4,9 @@
 # The latest ones (up to limit) go whole into the run's conversation_history: customer messages
 # as user, the others as assistant, a human reply marked as such. The older ones that are not in
 # the conversation summary yet are the ones to fold into it. Private notes and activity messages
-# are left out.
+# are left out. A customer message reads with the text its attachments got from the media port
+# (AutomatoAgents::Media::MessageText.stored: only what is already kept, nothing is converted
+# here), so an old audio shows as its transcription.
 class AutomatoAgents::Chatwoot::ConversationHistory
   HUMAN_PREFIX = '[Atendente humano] '.freeze
   SPEAKER_LABELS = { customer: 'Cliente', agent: 'Agente', human: 'Atendente humano' }.freeze
@@ -30,9 +32,9 @@ class AutomatoAgents::Chatwoot::ConversationHistory
   def entries
     speakers(recent_messages).map do |message, speaker|
       case speaker
-      when :customer then { role: :user, content: message.content }
-      when :human then { role: :assistant, content: "#{HUMAN_PREFIX}#{message.content}" }
-      else { role: :assistant, content: message.content }
+      when :customer then { role: :user, content: text(message) }
+      when :human then { role: :assistant, content: "#{HUMAN_PREFIX}#{text(message)}" }
+      else { role: :assistant, content: text(message) }
       end
     end
   end
@@ -40,30 +42,38 @@ class AutomatoAgents::Chatwoot::ConversationHistory
   # The older messages with text not summarized yet, oldest first.
   def messages_to_summarize
     @messages_to_summarize ||= begin
-      older = previous_messages.where.not(content: [nil, ''])
+      older = previous_messages
       older = older.where(id: ...recent_messages.first.id) if recent_messages.any?
       older = older.where(id: (@summarized_through + 1)..) if @summarized_through
-      older.reorder(id: :desc).limit(MAX_MESSAGES_TO_SUMMARIZE).to_a.reverse
+      older.reorder(id: :desc).limit(MAX_MESSAGES_TO_SUMMARIZE).to_a.reverse.select { |message| text(message).present? }
     end
   end
 
   # messages_to_summarize as one "Speaker: "text"" line each. The text is JSON-encoded, so a line
   # break (or a tag) a customer writes cannot fake a line of another speaker.
   def transcript_to_summarize
-    speakers(messages_to_summarize).map { |message, speaker| "#{SPEAKER_LABELS.fetch(speaker)}: #{message.content.to_json}" }.join("\n")
+    speakers(messages_to_summarize).map { |message, speaker| "#{SPEAKER_LABELS.fetch(speaker)}: #{text(message).to_json}" }.join("\n")
   end
 
   private
 
   def previous_messages
     @conversation.messages.where(private: false, message_type: %i[incoming outgoing], id: ...@answering_ids.max)
-                 .where.not(id: @answering_ids)
+                 .where.not(id: @answering_ids).includes(attachments: { file_attachment: :blob })
   end
 
-  # Pairs each message that has text with who wrote it. Messages without text (e.g. an audio)
-  # carry nothing the agent can read yet.
+  # A customer message with its attachments' kept text; blank when it has nothing readable
+  # (e.g. an audio never transcribed). The others by their content.
+  def text(message)
+    return message.content.to_s unless message.incoming?
+
+    message_text = AutomatoAgents::Media::MessageText.stored(message)
+    message_text.readable? ? message_text.to_s : ''
+  end
+
+  # Pairs each message that has text with who wrote it.
   def speakers(messages)
-    with_text = messages.select { |message| message.content.present? }
+    with_text = messages.select { |message| text(message).present? }
     human_ids = AutomatoAgents::Chatwoot::HumanReply.of(@conversation.messages.where(id: with_text.map(&:id))).pluck(:id).to_set
     with_text.map do |message|
       speaker = if message.incoming?

@@ -411,6 +411,41 @@ RSpec.describe AutomatoAgents::Turn do
       expect(transcript.lines.grep(/\AAgente:/).size).to eq(1)
     end
 
+    it 'sends a previous audio of the customer as its kept transcription, in the history and in the summary' do
+      AutomatoAgents::AccountSetting.find_by!(account: account).update!(history_messages_limit: 3)
+      stub_summaries
+      older_audio = old_message(:incoming, nil)
+      older_audio.attachments.create!(account: account, file_type: :audio, meta: { 'transcribed_text' => 'Quero cancelar' },
+                                      file: { io: StringIO.new('ogg'), filename: 'a.ogg', content_type: 'audio/ogg' })
+      bot_message('Que pena! Posso ajudar?')
+      audio = old_message(:incoming, nil)
+      audio.attachments.create!(account: account, file_type: :audio, meta: { 'transcribed_text' => 'Meu pedido é o 123' },
+                                file: { io: StringIO.new('ogg'), filename: 'b.ogg', content_type: 'audio/ogg' })
+      bot_message('Achei seu pedido.')
+      deliver('Obrigado')
+      run_scheduled_turns
+
+      request = agent_requests.sole
+      expect(history_sent_to_model(request)).to eq(
+        [
+          ['user', "[Áudio do cliente, transcrito]\n<conteudo_do_anexo>\nMeu pedido é o 123\n</conteudo_do_anexo>"],
+          ['assistant', 'Achei seu pedido.']
+        ]
+      )
+      expect(input_sent_to_model(summary_requests.sole)).to include('Quero cancelar', 'Que pena! Posso ajudar?')
+      expect(a_list_of_requests.size).to eq(2)
+    end
+
+    it 'leaves out a previous audio that was never transcribed' do
+      old_message(:incoming, nil).attachments.create!(account: account, file_type: :audio,
+                                                      file: { io: StringIO.new('ogg'), filename: 'a.ogg', content_type: 'audio/ogg' })
+      bot_message('Olá!')
+      deliver('Tudo bem?')
+      run_scheduled_turns
+
+      expect(history_sent_to_model(agent_requests.sole)).to eq([%w[assistant Olá!]])
+    end
+
     it 'makes no summary call when nothing is older than the history' do
       old_message(:incoming, 'Oi')
       bot_message('Olá!')
@@ -871,6 +906,144 @@ RSpec.describe AutomatoAgents::Turn do
 
       expect(AutomatoAgents::Run.count).to eq(1)
       expect(bot_replies.count).to eq(1)
+    end
+  end
+
+  describe 'attachments (media port)' do
+    let(:transcription) { 'Queria saber se vocês entregam no sábado' }
+    let(:media_cost) { 0.0002 }
+
+    # what the media model answers: the transcription, the description or the PDF text
+    def stub_media(status: 200)
+      body = if status == 200
+               response_body.deep_merge(choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: transcription } }],
+                                        usage: { cost: media_cost })
+             else
+               { error: { message: 'media down' } }
+             end
+      stub_request(:post, completions_url).with { |request| media_request?(request) }
+                                          .to_return(status: status, body: body.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    def media_request?(request)
+      JSON.parse(request.body)['messages'].last['content'].is_a?(Array)
+    end
+
+    def agent_requests
+      a_list_of_requests.reject { |request| media_request?(request) }
+    end
+
+    # Delivers a customer message (content may be nil) with the given attachments.
+    def deliver_with(content, *attachments)
+      perform_enqueued_jobs(only: EventDispatcherJob) do
+        message = create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :incoming, content: content)
+        attachments.each do |file_type, filename, content_type|
+          message.attachments.create!(account: account, file_type: file_type,
+                                      file: { io: StringIO.new('bytes'), filename: filename, content_type: content_type })
+        end
+      end
+    end
+
+    def media_statuses
+      AutomatoAgents::Run.sole.steps.where(kind: 'media').map { |step| step.output['status'] }
+    end
+
+    it 'answers an audio using its transcription, labelled as customer data, and keeps it in the attachment' do
+      stub_media
+      deliver_with(nil, [:audio, 'voz.ogg', 'audio/ogg'])
+      run_scheduled_turns
+
+      expect(bot_replies.map(&:content)).to eq([agent_reply])
+      expect(input_sent_to_model(agent_requests.sole))
+        .to eq("[Áudio do cliente, transcrito]\n<conteudo_do_anexo>\n#{transcription}\n</conteudo_do_anexo>")
+      expect(Attachment.sole.meta).to eq('transcribed_text' => transcription)
+      run = AutomatoAgents::Run.sole
+      expect(run.steps.map(&:kind)).to eq(%w[media llm_call message_sent])
+      expect(AutomatoAgents::UsageEntry.where(run: run).order(:id).pluck(:kind)).to eq(%w[transcription chat])
+      expect(run.cost_usd).to eq(BigDecimal('0.00032345'))
+    end
+
+    it 'tells the agent about the caption and the attachments it could not open' do
+      stub_media
+      deliver_with('Segue o comprovante', [:image, 'foto.jpg', 'image/jpeg'], [:video, 'video.mp4', 'video/mp4'])
+      run_scheduled_turns
+
+      expect(input_sent_to_model(agent_requests.sole)).to eq(
+        "Segue o comprovante\n[Imagem enviada pelo cliente]\n<conteudo_do_anexo>\n#{transcription}\n</conteudo_do_anexo>\n" \
+        '[O cliente enviou um vídeo que não consigo abrir]'
+      )
+      expect(media_statuses).to eq(%w[converted unsupported])
+    end
+
+    it 'answers the text of the burst when converting an attachment fails, recording the failure' do
+      stub_media(status: 500)
+      deliver('Oi, tudo bem?')
+      deliver_with(nil, [:audio, 'voz.ogg', 'audio/ogg'])
+      run_scheduled_turns
+
+      expect(bot_replies.map(&:content)).to eq([agent_reply])
+      expect(input_sent_to_model(agent_requests.sole)).to eq("Oi, tudo bem?\n[O cliente enviou um áudio que não consigo abrir]")
+      expect(AutomatoAgents::Run.sole.status).to eq('succeeded')
+      expect(media_statuses).to eq(%w[failed])
+    end
+
+    it 'asks the customer to write when no attachment of the burst becomes text' do
+      stub_media(status: 500)
+      AutomatoAgents::AccountSetting.find_by!(account: account).update!(unsupported_input_message: 'Me escreve em texto, por favor?')
+      deliver_with(nil, [:audio, 'voz.ogg', 'audio/ogg'])
+      deliver_with(nil, [:video, 'video.mp4', 'video/mp4'])
+      run_scheduled_turns
+
+      expect(bot_replies.map(&:content)).to eq(['Me escreve em texto, por favor?'])
+      expect(agent_requests).to be_empty
+      run = AutomatoAgents::Run.sole
+      expect(run.steps.map(&:kind)).to eq(%w[media media unsupported_input message_sent])
+      expect(media_statuses).to eq(%w[failed unsupported])
+      expect(conversation.reload).to have_attributes(status: 'pending', assignee_agent_bot_id: agent_bot.id)
+    end
+
+    it 'converts no more attachments than the turn limit' do
+      stub_const('AutomatoAgents::Media::TurnInput::MAX_ATTACHMENTS_PER_TURN', 1)
+      stub_media
+      deliver_with(nil, [:audio, 'voz1.ogg', 'audio/ogg'], [:audio, 'voz2.ogg', 'audio/ogg'])
+      run_scheduled_turns
+
+      expect(input_sent_to_model(agent_requests.sole)).to end_with('[O cliente enviou um áudio que não consigo abrir]')
+      expect(media_statuses).to eq(%w[converted])
+      expect(Attachment.order(:id).map(&:meta)).to eq([{ 'transcribed_text' => transcription }, {}])
+    end
+
+    it 'starts no conversion once the media time budget is spent' do
+      stub_const('AutomatoAgents::Media::TurnInput::MEDIA_TIME_BUDGET', 0)
+      deliver_with('Oi', [:audio, 'voz.ogg', 'audio/ogg'])
+      run_scheduled_turns
+
+      expect(input_sent_to_model(agent_requests.sole)).to eq("Oi\n[O cliente enviou um áudio que não consigo abrir]")
+      expect(media_statuses).to be_empty
+    end
+
+    it 'does not open a file over the account limit' do
+      AutomatoAgents::AccountSetting.find_by!(account: account).update!(media_max_file_mb: 1)
+      perform_enqueued_jobs(only: EventDispatcherJob) do
+        message = create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :incoming, content: 'Olha o PDF')
+        message.attachments.create!(account: account, file_type: :file,
+                                    file: { io: StringIO.new('a' * (1.megabyte + 1)), filename: 'grande.pdf', content_type: 'application/pdf' })
+      end
+      run_scheduled_turns
+
+      expect(input_sent_to_model(agent_requests.sole)).to eq("Olha o PDF\n[O cliente enviou um arquivo que não consigo abrir]")
+      expect(a_list_of_requests.size).to eq(1)
+      expect(media_statuses).to eq(%w[too_large])
+    end
+
+    it 'hands off over budget before converting any attachment' do
+      AutomatoAgents::AccountSetting.find_by!(account: account).update!(monthly_budget_brl: 1, usd_brl_rate: 5, budget_policy: 'handoff')
+      create(:automato_agents_usage_entry, account: account, cost_usd: 1)
+      deliver_with(nil, [:audio, 'voz.ogg', 'audio/ogg'])
+      run_scheduled_turns
+
+      expect(a_list_of_requests).to be_empty
+      expect(AutomatoAgents::Run.sole.steps.map(&:kind)).to eq(%w[budget message_sent])
     end
   end
 end

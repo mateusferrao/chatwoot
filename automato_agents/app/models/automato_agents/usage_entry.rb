@@ -24,7 +24,7 @@
 #  idx_on_account_id_created_at_f49dd83df0  (account_id,created_at)
 #
 class AutomatoAgents::UsageEntry < ApplicationRecord
-  KINDS = %w[chat summary embedding transcription vision].freeze
+  KINDS = %w[chat summary embedding transcription vision ocr].freeze
   COST_SOURCES = %w[reported estimated unknown].freeze
   KEY_SOURCES = %w[automato].freeze
 

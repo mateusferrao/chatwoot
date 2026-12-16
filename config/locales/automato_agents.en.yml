@@ -27,6 +27,9 @@ en:
         unsupported_input_message: 'Message for messages without text'
         debounce_seconds: 'Agent wait (seconds)'
         history_messages_limit: 'Messages in the history'
+        media_model: 'Media model (audio, image and PDF)'
+        pdf_engine: 'PDF engine'
+        media_max_file_mb: 'Largest media file (MB)'
         created_at: 'Created at'
         updated_at: 'Updated at'
       automato_agents/team:
