@@ -27,6 +27,9 @@ pt_BR:
         unsupported_input_message: 'Mensagem para mensagens sem texto'
         debounce_seconds: 'Espera do agente (segundos)'
         history_messages_limit: 'Mensagens no histórico'
+        media_model: 'Modelo de mídia (áudio, imagem e PDF)'
+        pdf_engine: 'Leitor de PDF'
+        media_max_file_mb: 'Maior arquivo de mídia (MB)'
         created_at: 'Criado em'
         updated_at: 'Atualizado em'
       automato_agents/team:
@@ -97,6 +100,10 @@ pt_BR:
       inbox_linked_to_another_bot: "A caixa de entrada '%{inbox}' já está ligada a outro bot. Remova esse vínculo antes de adicioná-la a uma equipe de agentes."
     agent_versions:
       restored_note: 'Restaurada da versão %{number}'
+    pdf_engines:
+      native: 'Leitor do próprio modelo (mais barato)'
+      mistral-ocr: 'OCR da Mistral (US$ 2 por mil páginas)'
+      cloudflare-ai: 'Cloudflare AI (grátis, sem OCR)'
     budget_policies:
       handoff: 'Passar para humanos'
       cheaper_model: 'Responder com o modelo econômico'

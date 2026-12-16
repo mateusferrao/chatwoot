@@ -144,6 +144,46 @@ RSpec.describe AutomatoAgents::AccountSetting do
     end
   end
 
+  describe 'media' do
+    let(:setting) { build(:automato_agents_account_setting, account: account) }
+
+    it 'uses the recommended media model, the native PDF engine and 15 MB by default' do
+      expect(described_class.for(account)).to have_attributes(media_model: 'google/gemini-2.5-flash-lite', pdf_engine: 'native',
+                                                              media_max_file_mb: 15)
+    end
+
+    it 'requires a media model' do
+      setting.media_model = ''
+
+      expect(setting).not_to be_valid
+      expect(setting.errors[:media_model]).to be_present
+    end
+
+    it 'accepts each PDF engine and rejects others' do
+      %w[native mistral-ocr cloudflare-ai].each do |engine|
+        setting.pdf_engine = engine
+        expect(setting).to be_valid
+      end
+
+      setting.pdf_engine = 'tesseract'
+      expect(setting).not_to be_valid
+      expect(setting.errors[:pdf_engine]).to be_present
+    end
+
+    it 'accepts a file limit of whole megabytes from 1 to 20' do
+      [1, 20].each do |megabytes|
+        setting.media_max_file_mb = megabytes
+        expect(setting).to be_valid
+      end
+
+      [0, 21, 2.5, 'abc', nil].each do |megabytes|
+        setting.media_max_file_mb = megabytes
+        expect(setting).not_to be_valid
+        expect(setting.errors[:media_max_file_mb]).to be_present
+      end
+    end
+  end
+
   describe 'account deletion' do
     it 'removes the setting when the account is destroyed' do
       create(:automato_agents_account_setting, account: account)

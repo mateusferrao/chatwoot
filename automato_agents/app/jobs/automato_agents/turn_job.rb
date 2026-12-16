@@ -1,9 +1,10 @@
 class AutomatoAgents::TurnJob < ApplicationJob
   queue_as :automato_agents
 
-  # A turn makes up to two AI calls (the conversation summary and the answer), each budgeted in
-  # AutomatoAgents::Llm::OpenRouterProvider. The lock outlives the worst case with margin: an
-  # expired lock would let the next turn answer the same messages again.
+  # A turn converts the attachments it answers (media calls, bounded by Media::TurnInput) and
+  # makes up to two chat calls (the conversation summary and the answer), all budgeted in
+  # AutomatoAgents::Llm::OpenRouterProvider (~250 s in the very worst case). The lock outlives
+  # it: an expired lock would let the next turn answer the same messages again.
   LOCK_TIMEOUT = 300
   LOCK_RETRY_DELAY = 5.seconds
 

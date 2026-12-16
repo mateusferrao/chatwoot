@@ -19,9 +19,16 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     # decimals typed as text, the input the Super Admin styles (blank budget: no budget)
     monthly_budget_brl: Field::String.with_options(searchable: false),
     usd_brl_rate: Field::String.with_options(searchable: false),
-    budget_policy: AutomatoAgents::BudgetPolicyField,
+    budget_policy: AutomatoAgents::TranslatedSelectField.with_options(
+      collection: AutomatoAgents::AccountSetting::BUDGET_POLICIES, i18n_scope: 'automato_agents.budget_policies'
+    ),
     debounce_seconds: Field::Number.with_options(searchable: false),
     history_messages_limit: Field::Number.with_options(searchable: false),
+    media_model: Field::String,
+    pdf_engine: AutomatoAgents::TranslatedSelectField.with_options(
+      collection: AutomatoAgents::AccountSetting::PDF_ENGINES, i18n_scope: 'automato_agents.pdf_engines'
+    ),
+    media_max_file_mb: Field::Number.with_options(searchable: false),
     created_at: Field::DateTime,
     updated_at: Field::DateTime
   }.freeze
@@ -49,6 +56,9 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     unsupported_input_message
     debounce_seconds
     history_messages_limit
+    media_model
+    pdf_engine
+    media_max_file_mb
     created_at
     updated_at
   ].freeze
@@ -65,6 +75,9 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     unsupported_input_message
     debounce_seconds
     history_messages_limit
+    media_model
+    pdf_engine
+    media_max_file_mb
   ].freeze
 
   # the account of a setting does not change

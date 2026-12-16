@@ -26,9 +26,38 @@ Roda a cada 2 min, agendado pelo sidekiq-cron numa fila do Sidekiq **principal**
 - **Run abandonado:** um run `running` há mais de 10 min (worker morto no meio do turno) fecha como `failed`, com `error_class` `Abandoned`.
 - **Conversa parada:** uma conversa `pending` no bot de uma equipe (ligada ou não), cuja mensagem mais antiga do cliente sem resposta passou de 5 min, recebe a mensagem de falha da conta e vai para humanos (`bot_handoff!`). Isso cobre o turno perdido por serviço parado, OOM ou retries esgotados.
 
-## Mensagens sem texto
+## Porta Media: anexos viram texto
 
-Enquanto a porta Media (fatia 1.4) não chega, um turno cujas mensagens não têm texto (áudio, imagem, documento, figurinha) não chama a IA. Ele responde com `unsupported_input_message` (Super Admin → *Mensagem para mensagens sem texto*), registra o step `unsupported_input` e **mantém a conversa com o agente**.
+O agente só lê texto. Antes de chamar o agente, o turno converte os anexos das mensagens que vai responder (`AutomatoAgents::Media::TurnInput` → `AutomatoAgents::Media::Converter`, um anexo por vez):
+
+| Anexo | Como vira texto | Onde fica | Ledger (`kind`) |
+|---|---|---|---|
+| Áudio (ogg/opus do WhatsApp, mp3, wav, m4a, aac, flac) | Transcrição literal pelo modelo de mídia (`input_audio`) | `attachment.meta['transcribed_text']` (o painel mostra sob o áudio) | `transcription` |
+| Imagem (jpeg, png) | Descrição objetiva para o atendente, com todo texto visível transcrito | `meta['automato_agents_text']` | `vision` |
+| PDF | Plugin `file-parser` do OpenRouter com o leitor da conta; o modelo de mídia responde | `meta['automato_agents_text']` | `ocr` |
+| TXT/CSV (`text/plain`, `text/csv`, `.txt`, `.csv`) | Lido direto, sem IA, até 20 mil caracteres | `meta['automato_agents_text']` | — |
+| Localização | Nome/endereço e coordenadas, sem IA | `meta['automato_agents_text']` | — |
+
+- **Converte uma vez:** com o texto já no `meta`, o anexo é reaproveitado sem IA (step com status `cached`). O `meta` é mesclado, sem apagar chaves existentes.
+- **Não suportados** (ficam sem texto): vídeo, figurinha (o WhatsApp manda como `image/webp`), contato compartilhado, DOCX/XLSX (fatia 1.4b) e outros arquivos.
+- **Texto para o agente:** o conteúdo da mensagem, depois cada anexo com um rótulo em pt-BR (`[Áudio do cliente, transcrito]`, `[Imagem enviada pelo cliente]`, `[PDF enviado pelo cliente]`, `[Arquivo de texto enviado pelo cliente]`, `[Localização enviada]`) e o texto num bloco `<conteudo_do_anexo>`, que as regras da plataforma (`Agents::Builder`) tratam como dado, nunca instrução. Um anexo sem texto (não suportado, grande demais, com falha ou além dos limites) entra como `[O cliente enviou um áudio que não consigo abrir]`, para o agente saber.
+- **Nada virou texto:** se nenhuma mensagem da rajada tem texto nem anexo convertido, o turno não chama o agente: responde com `unsupported_input_message` (Super Admin → *Mensagem para mensagens sem texto*), registra o step `unsupported_input` e **mantém a conversa com o agente**.
+- **Falha:** erro da IA ou do download num anexo → step `failed`, reportado ao `ChatwootExceptionTracker`; o turno segue com o resto.
+- **Rastro:** um step `media` por anexo processado, com tipo, `attachment_id`, status (`converted`, `cached`, `too_large`, `unsupported` ou `failed`), quantidade de caracteres, custo e duração (sem o texto).
+- **Orçamento:** conferido antes das conversões (também são chamadas de IA). Sob a política `handoff`, nada é convertido.
+- **Histórico e resumo:** as mensagens anteriores do cliente usam o texto já guardado no `meta` (só leitura; o histórico não converte). Um áudio antigo aparece com a transcrição; um nunca transcrito fica de fora.
+
+**Configurações** (Super Admin → *Contas com agentes de IA*):
+- `media_model` (*Modelo de mídia*): padrão `google/gemini-2.5-flash-lite`;
+- `pdf_engine` (*Leitor de PDF*): `native` (padrão, o mais barato), `mistral-ocr` ou `cloudflare-ai`;
+- `media_max_file_mb` (*Maior arquivo de mídia*): de 1 a 20 MB, padrão 15 (o Gemini recusa anexos inline muito grandes). Acima disso o anexo não é aberto (status `too_large`, sem chamada).
+
+**Limites de tempo:** a conversão roda dentro do turno (lock de 300 s). Cada chamada de mídia tem timeout de 30 s, nenhum retry e saída limitada a 6 mil tokens (`OpenRouterProvider#media_context`); no máximo 5 anexos por turno, e nenhuma conversão começa depois de 20 s (`Media::TurnInput`). Os excedentes entram como "não consigo abrir". O orçamento completo de tempo está comentado em `AutomatoAgents::Llm::OpenRouterProvider`.
+
+**Custos medidos no spike** (OpenRouter, dez/2026; o ledger grava o `usage.cost` informado):
+- áudio: ~US$ 0,0006 por minuto com o `gemini-2.5-flash-lite` (19 s por US$ 0,0002); o `gemini-3.1-flash-lite` custa ~50% a mais com a mesma qualidade;
+- imagem: ~US$ 0,00007 por imagem;
+- PDF escaneado de 2 páginas: `native` ~US$ 0,0001; `mistral-ocr` US$ 0,0041 (o `usage.cost` já inclui a taxa do OCR, ~US$ 2 por mil páginas).
 
 ## Configuração do agente (versões)
 
@@ -46,4 +75,4 @@ Cada equipe tem **um agente**, configurado **só no Super Admin** (*Equipes de a
 - **Limite:** `history_messages_limit` (Super Admin → *Contas com agentes de IA* → *Mensagens no histórico*), inteiro de **1 a 100**, padrão **20**, contando as não respondidas.
 - **Resumo:** as mensagens públicas mais antigas que a janela e ainda fora do resumo são resumidas com o `cheaper_model` da conta (`AutomatoAgents::Conversations::Summarizer`), de forma incremental: o resumo anterior mais só as mensagens novas. Fica em `ConversationState#summary`, até `summarized_through_message_id`, e entra nas instruções num bloco delimitado de dados. O custo vai para o ledger (`kind` `summary`) e para o rastro (step `summary`). No primeiro resumo de uma conversa longa, só as 200 mensagens mais recentes de fora da janela entram.
 - Se o resumo falhar, o turno segue o caminho de falha de sempre (mensagem de falha e humanos).
-- **Tempo:** com o resumo, um turno pode fazer duas chamadas à IA. No pior caso (as duas esgotando tempo e retry), passa da meta de 120 s do turno (ver `AutomatoAgents::Llm::OpenRouterProvider`).
+- **Tempo:** com o resumo, um turno pode fazer duas chamadas de chat à IA, além das conversões de mídia. No pior caso (tudo esgotando tempo e retry), ~280 s, abaixo do lock de 300 s (ver `AutomatoAgents::Llm::OpenRouterProvider`).

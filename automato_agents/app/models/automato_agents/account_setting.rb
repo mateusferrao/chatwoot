@@ -11,10 +11,13 @@
 #  enabled                 :boolean          default(FALSE), not null
 #  fallback_message        :text             default("Desculpe, tive um problema por aqui. Vou te passar para alguém da nossa equipe."), not null
 #  history_messages_limit  :integer          default(20), not null
+#  media_max_file_mb       :integer          default(15), not null
+#  media_model             :string           default("google/gemini-2.5-flash-lite"), not null
 #  monthly_budget_brl      :decimal(12, 2)
+#  pdf_engine              :string           default("native"), not null
 #  usd_brl_rate            :decimal(10, 4)   default(5.5), not null
 #  created_at              :datetime         not null
-#  unsupported_input_message :text           default("Por enquanto só consigo ler mensagens de texto. Pode me escrever o que você precisa?"), not null
+#  unsupported_input_message :text           default("Não consegui abrir o que você enviou. Pode me escrever o que você precisa?"), not null
 #  updated_at              :datetime         not null
 #  account_id              :bigint           not null
 #
@@ -26,6 +29,10 @@ class AutomatoAgents::AccountSetting < ApplicationRecord
   # What a turn does once the monthly budget is exceeded (see AutomatoAgents::Budget): hand the
   # conversation to humans without calling the AI, answer with the cheaper model, or only alert.
   BUDGET_POLICIES = %w[handoff cheaper_model alert_only].freeze
+  # Engines of the OpenRouter file-parser plugin that reads the PDFs customers send (see
+  # AutomatoAgents::Media::Converter): native (the media model reads the file, cheapest),
+  # mistral-ocr (OCR billed per page) and cloudflare-ai.
+  PDF_ENGINES = %w[native mistral-ocr cloudflare-ai].freeze
 
   belongs_to :account
 
@@ -40,6 +47,11 @@ class AutomatoAgents::AccountSetting < ApplicationRecord
   # How many public messages a turn sends whole, counting the ones it answers; older ones go
   # into the conversation summary (see AutomatoAgents::Chatwoot::ConversationHistory).
   validates :history_messages_limit, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 100 }
+  # The media port (AutomatoAgents::Media::Converter): the model that turns audio, images and
+  # PDFs into text, the PDF engine and the largest file it opens.
+  validates :media_model, presence: true
+  validates :pdf_engine, inclusion: { in: PDF_ENGINES }
+  validates :media_max_file_mb, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 20 }
   # Checked before the module is enabled, so the teams are never left enabled with their links
   # inactive. Disabling is not checked: it must always work.
   validate :teams_servable, if: -> { enabled? && will_save_change_to_enabled? }

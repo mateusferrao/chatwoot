@@ -1,7 +1,9 @@
 # One agent turn of a conversation served by a team (TurnJob checks that and holds the
 # conversation lock): answers the customer messages not answered yet with the team agent, given
 # the conversation history and summary (AutomatoAgents::TurnContext), and records the trace (Run
-# and Steps) and the LLM usage. The account monthly budget is checked before calling the AI. On
+# and Steps) and the LLM usage. Attachments (audio, image, PDF, text files, location) are turned
+# into text first by the media port (AutomatoAgents::Media::TurnInput), within per-turn limits.
+# The account monthly budget is checked before calling the AI. On
 # any failure the customer gets the account fallback message and the conversation goes to
 # humans, so it never stays pending on the bot.
 class AutomatoAgents::Turn
@@ -39,6 +41,7 @@ class AutomatoAgents::Turn
   # account history limit; older unanswered ones go into the summary.
   def unanswered_customer_messages
     AutomatoAgents::Chatwoot::UnansweredMessages.of(@conversation, @team.agent_bot_id)
+                                                .includes(attachments: { file_attachment: :blob })
                                                 .reorder(id: :desc).limit(@setting.history_messages_limit).to_a.reverse
   end
 
@@ -58,16 +61,18 @@ class AutomatoAgents::Turn
     )
   end
 
+  # Messages with neither text nor attachments need no AI. Otherwise the budget is checked
+  # before the media conversions, as they are AI calls too.
   def run_turn(messages)
+    return reply_to_unsupported_input if messages.all? { |message| nothing_to_read?(message) }
+
+    policy = exceeded_budget_policy
+    return hand_off_over_budget if policy == 'handoff'
+
     input = customer_text(messages)
     return reply_to_unsupported_input if input.blank?
 
-    policy = exceeded_budget_policy
-    if policy == 'handoff'
-      hand_off_over_budget
-    else
-      answer(messages, input, use_cheaper_model: policy == 'cheaper_model')
-    end
+    answer(messages, input, use_cheaper_model: policy == 'cheaper_model')
   rescue StandardError => e
     fail_run(e)
   ensure
@@ -107,8 +112,8 @@ class AutomatoAgents::Turn
     @conversation.reload.bot_handoff!
   end
 
-  # Messages without text (audio, image, document, sticker) are not understood yet: the customer
-  # is asked to write, without any AI call, and the agent keeps the conversation.
+  # Nothing in the messages became text (e.g. only a video, a sticker or an attachment that failed):
+  # the customer is asked to write, without calling the agent, which keeps the conversation.
   def reply_to_unsupported_input
     ensure_still_served!
     @run.add_step!(kind: 'unsupported_input', name: 'no_text')
@@ -138,8 +143,12 @@ class AutomatoAgents::Turn
     @run.add_step!(kind: 'message_sent', name: 'send_text', output: { message_id: reply.id, content: reply.content })
   end
 
+  def nothing_to_read?(message)
+    message.content.blank? && message.attachments.empty?
+  end
+
   def customer_text(messages)
-    messages.filter_map { |message| message.content.presence }.join("\n")
+    AutomatoAgents::Media::TurnInput.new(run: @run, setting: @setting).text(messages)
   end
 
   # The callback only collects in memory: ai-agents swallows callback exceptions, so the usage
