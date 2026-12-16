@@ -345,7 +345,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_16_214845) do
     t.integer "history_messages_limit", default: 20, null: false
     t.string "media_model", default: "google/gemini-2.5-flash-lite", null: false
     t.string "pdf_engine", default: "native", null: false
-    t.integer "media_max_file_mb", default: 20, null: false
+    t.integer "media_max_file_mb", default: 15, null: false
     t.index ["account_id"], name: "index_automato_agents_account_settings_on_account_id", unique: true
   end
 

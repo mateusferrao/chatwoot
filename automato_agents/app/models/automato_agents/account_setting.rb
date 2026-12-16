@@ -11,7 +11,7 @@
 #  enabled                 :boolean          default(FALSE), not null
 #  fallback_message        :text             default("Desculpe, tive um problema por aqui. Vou te passar para alguém da nossa equipe."), not null
 #  history_messages_limit  :integer          default(20), not null
-#  media_max_file_mb       :integer          default(20), not null
+#  media_max_file_mb       :integer          default(15), not null
 #  media_model             :string           default("google/gemini-2.5-flash-lite"), not null
 #  monthly_budget_brl      :decimal(12, 2)
 #  pdf_engine              :string           default("native"), not null
@@ -51,7 +51,7 @@ class AutomatoAgents::AccountSetting < ApplicationRecord
   # PDFs into text, the PDF engine and the largest file it opens.
   validates :media_model, presence: true
   validates :pdf_engine, inclusion: { in: PDF_ENGINES }
-  validates :media_max_file_mb, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 50 }
+  validates :media_max_file_mb, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 20 }
   # Checked before the module is enabled, so the teams are never left enabled with their links
   # inactive. Disabling is not checked: it must always work.
   validate :teams_servable, if: -> { enabled? && will_save_change_to_enabled? }

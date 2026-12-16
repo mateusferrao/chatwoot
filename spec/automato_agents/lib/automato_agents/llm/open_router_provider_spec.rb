@@ -123,7 +123,7 @@ RSpec.describe AutomatoAgents::Llm::OpenRouterProvider do
     it 'gives media calls a longer timeout and no retry' do
       config = with_modified_env(AUTOMATO_AGENTS_OPENROUTER_API_KEY: api_key) { provider.media_context.config }
 
-      expect(config).to have_attributes(request_timeout: 40, max_retries: 0, openrouter_api_key: api_key)
+      expect(config).to have_attributes(request_timeout: 30, max_retries: 0, openrouter_api_key: api_key)
     end
 
     it 'raises MissingApiKeyError when the key is not set' do

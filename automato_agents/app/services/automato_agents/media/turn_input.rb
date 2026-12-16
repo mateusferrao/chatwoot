@@ -6,7 +6,7 @@
 # The others reach the agent as attachments it cannot open.
 class AutomatoAgents::Media::TurnInput
   MAX_ATTACHMENTS_PER_TURN = 5
-  MEDIA_TIME_BUDGET = 30
+  MEDIA_TIME_BUDGET = 20
 
   def initialize(run:, setting:)
     @run = run
@@ -29,15 +29,11 @@ class AutomatoAgents::Media::TurnInput
   def convert(attachments)
     return {} if attachments.empty?
 
-    converter = AutomatoAgents::Media::Converter.new(run: @run, setting: @setting, llm_context: media_context)
+    converter = AutomatoAgents::Media::Converter.new(run: @run, setting: @setting)
     started_at = Time.current
     attachments.each_with_index.to_h do |attachment, index|
       within_limits = index < MAX_ATTACHMENTS_PER_TURN && Time.current - started_at < MEDIA_TIME_BUDGET
       [attachment.id, (converter.convert(attachment) if within_limits)]
     end
-  end
-
-  def media_context
-    AutomatoAgents::Llm::OpenRouterProvider.new(account: @run.account).media_context
   end
 end

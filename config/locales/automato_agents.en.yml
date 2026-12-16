@@ -100,6 +100,10 @@ en:
       inbox_linked_to_another_bot: "The inbox '%{inbox}' is already linked to another bot. Remove that link before adding the inbox to an agent team."
     agent_versions:
       restored_note: 'Restored from version %{number}'
+    pdf_engines:
+      native: 'Built-in model reader (cheapest)'
+      mistral-ocr: 'Mistral OCR (US$ 2 per 1,000 pages)'
+      cloudflare-ai: 'Cloudflare AI (free, no OCR)'
     budget_policies:
       handoff: 'Hand off to humans'
       cheaper_model: 'Answer with the cheaper model'

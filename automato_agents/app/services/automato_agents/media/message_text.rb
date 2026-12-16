@@ -3,7 +3,9 @@
 # has no text (not supported, too large, failed or beyond the turn limits).
 class AutomatoAgents::Media::MessageText
   TAG = 'conteudo_do_anexo'.freeze
-  TAG_PATTERN = %r{<\s*/?\s*#{TAG}\s*>}i
+  # The text comes from the customer's file: its angle brackets are swapped for look-alikes, so
+  # no nesting of the tag can close the block early.
+  NEUTRAL_BRACKETS = ['<>', '‹›'].freeze
 
   # With the texts already kept in the attachments' meta (history and summary: never converts).
   def self.stored(message)
@@ -31,11 +33,10 @@ class AutomatoAgents::Media::MessageText
     @message.attachments.sort_by(&:id)
   end
 
-  # The text comes from the customer's file, so it must not close the block early.
   def attachment_part(attachment)
     text = @attachment_texts[attachment.id]
     return AutomatoAgents::Media::Kind.unopened_note(attachment) if text.blank?
 
-    "#{AutomatoAgents::Media::Kind.label(attachment)}\n<#{TAG}>\n#{text.gsub(TAG_PATTERN, '')}\n</#{TAG}>"
+    "#{AutomatoAgents::Media::Kind.label(attachment)}\n<#{TAG}>\n#{text.tr(*NEUTRAL_BRACKETS)}\n</#{TAG}>"
   end
 end

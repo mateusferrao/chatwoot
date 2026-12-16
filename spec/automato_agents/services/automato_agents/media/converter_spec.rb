@@ -161,6 +161,12 @@ RSpec.describe AutomatoAgents::Media::Converter do
       expect(request_body['plugins']).to eq([{ 'id' => 'file-parser', 'pdf' => { 'engine' => 'native' } }])
     end
 
+    it 'caps the paid output of the model' do
+      converter.convert(pdf)
+
+      expect(request_body['max_tokens']).to eq(described_class::MAX_OUTPUT_TOKENS)
+    end
+
     it 'reuses the text the second time' do
       converter.convert(pdf)
       converter.convert(pdf.reload)
@@ -187,6 +193,22 @@ RSpec.describe AutomatoAgents::Media::Converter do
       file = attach(:file, content: 'nome,valor;ana,10', filename: 'lista.csv', content_type: 'application/octet-stream')
 
       expect(converter.convert(file)).to eq('nome,valor')
+    end
+
+    it 'reads a Windows-1252 file with its accents and drops NUL bytes' do
+      content = "Pre\xE7o;Observa\xE7\xE3o\nLimpeza;R$ 180\u0000".b
+      file = attach(:file, content: content, filename: 'tabela.csv', content_type: 'text/csv')
+
+      expect(converter.convert(file)).to eq("Preço;Observação\nLimpeza;R$ 180")
+      expect(file.reload.meta).to eq('automato_agents_text' => "Preço;Observação\nLimpeza;R$ 180")
+    end
+
+    it 'reads a file without the OpenRouter key, as it needs no AI' do
+      file = attach(:file, content: 'texto', filename: 'nota.txt', content_type: 'text/plain')
+
+      with_modified_env(AUTOMATO_AGENTS_OPENROUTER_API_KEY: nil) do
+        expect(described_class.new(run: run, setting: setting).convert(file)).to eq('texto')
+      end
     end
 
     it 'reuses the text the second time' do
@@ -259,6 +281,7 @@ RSpec.describe AutomatoAgents::Media::Converter do
 
       expect(AutomatoAgents::UsageEntry.sole.kind).to eq('vision')
       expect(media_step.output).to eq('status' => 'failed', 'reason' => 'AutomatoAgents::Media::Converter::BlankTextError')
+      expect(media_step.cost_usd).to eq(BigDecimal('0.00001'))
     end
   end
 end

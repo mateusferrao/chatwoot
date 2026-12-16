@@ -16,6 +16,11 @@ class AutomatoAgents::Media::Converter
   MAX_TEXT_CHARS = 20_000
   # UTF-8 takes up to 4 bytes a character.
   MAX_TEXT_BYTES = MAX_TEXT_CHARS * 4
+  # Caps the paid output near MAX_TEXT_CHARS (~3.5 characters a token in Portuguese), so a long
+  # PDF neither runs for minutes nor bills text that would be cut.
+  MAX_OUTPUT_TOKENS = 6_000
+  # Encoding of text files that are not UTF-8, the usual one of Brazilian spreadsheets.
+  FALLBACK_TEXT_ENCODING = Encoding::Windows_1252
   PDF_PLUGIN_ID = 'file-parser'.freeze
   USAGE_KINDS = { audio: 'transcription', image: 'vision', pdf: 'ocr' }.freeze
 
@@ -34,7 +39,9 @@ class AutomatoAgents::Media::Converter
   class BlankTextError < StandardError
   end
 
-  def initialize(run:, setting:, llm_context:)
+  # llm_context: built on the first AI call when not given, so attachments read without AI
+  # (text files, locations) do not need the OpenRouter key.
+  def initialize(run:, setting:, llm_context: nil)
     @run = run
     @setting = setting
     @llm_context = llm_context
@@ -43,6 +50,7 @@ class AutomatoAgents::Media::Converter
   # Returns the text of the attachment, or nil when it has none (not supported, too large or failed).
   def convert(attachment)
     started_at = Time.current
+    @entry = nil
     kind = AutomatoAgents::Media::Kind.of(attachment)
     return record(attachment, started_at, status: 'unsupported') if kind.nil?
 
@@ -75,21 +83,26 @@ class AutomatoAgents::Media::Converter
   def ask_model(kind, attachment)
     response = chat(kind).ask(PROMPTS.fetch(kind), with: model_input(kind, attachment))
     # the call was paid even when it brings no text
-    entry = AutomatoAgents::Usage::Recorder.record!(
+    @entry = AutomatoAgents::Usage::Recorder.record!(
       account: @run.account, model: @setting.media_model, message: response, kind: USAGE_KINDS.fetch(kind),
       team: @run.team, conversation: @run.conversation, run: @run
     )
     raise BlankTextError, 'the media model returned no text' if response.content.blank?
 
-    [response.content.strip.first(MAX_TEXT_CHARS), entry]
+    [response.content.strip.first(MAX_TEXT_CHARS), @entry]
   end
 
   def chat(kind)
-    chat = @llm_context.chat(model: @setting.media_model, provider: AutomatoAgents::Llm::OpenRouterProvider::PROVIDER, assume_model_exists: true)
-                       .with_instructions(INSTRUCTIONS)
+    chat = llm_context.chat(model: @setting.media_model, provider: AutomatoAgents::Llm::OpenRouterProvider::PROVIDER, assume_model_exists: true)
+                      .with_instructions(INSTRUCTIONS)
+                      .with_max_output_tokens(MAX_OUTPUT_TOKENS)
     return chat unless kind == :pdf
 
     chat.with_provider_options(plugins: [{ id: PDF_PLUGIN_ID, pdf: { engine: @setting.pdf_engine } }])
+  end
+
+  def llm_context
+    @llm_context ||= AutomatoAgents::Llm::OpenRouterProvider.new(account: @run.account).media_context
   end
 
   def model_input(kind, attachment)
@@ -102,11 +115,18 @@ class AutomatoAgents::Media::Converter
   # Only the beginning of a long file is read.
   def text_file(attachment)
     blob = attachment.file.blob
-    content = blob.download_chunk(0...[blob.byte_size, MAX_TEXT_BYTES].min).force_encoding(Encoding::UTF_8).scrub
+    content = utf8_text(blob.download_chunk(0...[blob.byte_size, MAX_TEXT_BYTES].min))
     text = content.strip.first(MAX_TEXT_CHARS)
     raise BlankTextError, 'the text file is empty' if text.blank?
 
     text
+  end
+
+  # UTF-8 when valid, else Windows-1252; NUL is dropped, as jsonb cannot keep it.
+  def utf8_text(bytes)
+    utf8 = bytes.dup.force_encoding(Encoding::UTF_8)
+    text = utf8.valid_encoding? ? utf8 : bytes.dup.force_encoding(FALLBACK_TEXT_ENCODING).encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+    text.delete("\u0000")
   end
 
   def location_text(attachment)
@@ -123,7 +143,7 @@ class AutomatoAgents::Media::Converter
   def fail_conversion(attachment, started_at, error)
     Rails.logger.error("[AutomatoAgents] media conversion failed run=#{@run.id} attachment=#{attachment.id}: #{error.class}")
     ChatwootExceptionTracker.new(error, account: @run.account).capture_exception
-    record(attachment, started_at, status: 'failed', reason: error.class.name)
+    record(attachment, started_at, status: 'failed', reason: error.class.name, entry: @entry)
   end
 
   # Records the media step and returns the text of the attachment (nil without one). details:

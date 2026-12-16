@@ -50,9 +50,9 @@ O agente só lê texto. Antes de chamar o agente, o turno converte os anexos das
 **Configurações** (Super Admin → *Contas com agentes de IA*):
 - `media_model` (*Modelo de mídia*): padrão `google/gemini-2.5-flash-lite`;
 - `pdf_engine` (*Leitor de PDF*): `native` (padrão, o mais barato), `mistral-ocr` ou `cloudflare-ai`;
-- `media_max_file_mb` (*Maior arquivo de mídia*): de 1 a 50 MB, padrão 20. Acima disso o anexo não é aberto (status `too_large`, sem chamada).
+- `media_max_file_mb` (*Maior arquivo de mídia*): de 1 a 20 MB, padrão 15 (o Gemini recusa anexos inline muito grandes). Acima disso o anexo não é aberto (status `too_large`, sem chamada).
 
-**Limites de tempo:** a conversão roda dentro do turno (lock de 300 s). Cada chamada de mídia tem timeout de 40 s e nenhum retry (`OpenRouterProvider#media_context`); no máximo 5 anexos por turno, e nenhuma conversão começa depois de 30 s (`Media::TurnInput`). Os excedentes entram como "não consigo abrir". O orçamento completo de tempo está comentado em `AutomatoAgents::Llm::OpenRouterProvider`.
+**Limites de tempo:** a conversão roda dentro do turno (lock de 300 s). Cada chamada de mídia tem timeout de 30 s, nenhum retry e saída limitada a 6 mil tokens (`OpenRouterProvider#media_context`); no máximo 5 anexos por turno, e nenhuma conversão começa depois de 20 s (`Media::TurnInput`). Os excedentes entram como "não consigo abrir". O orçamento completo de tempo está comentado em `AutomatoAgents::Llm::OpenRouterProvider`.
 
 **Custos medidos no spike** (OpenRouter, dez/2026; o ledger grava o `usage.cost` informado):
 - áudio: ~US$ 0,0006 por minuto com o `gemini-2.5-flash-lite` (19 s por US$ 0,0002); o `gemini-3.1-flash-lite` custa ~50% a mais com a mesma qualidade;

@@ -15,16 +15,18 @@ class AutomatoAgents::Llm::OpenRouterProvider
   #   (20 + 20) x 2 + 5 = 85 s per call. A turn makes the answer call (Turn::MAX_TURNS) and, when
   #   the conversation summary is updated (Conversations::Summarizer), a summary call first:
   #   ~170 s in the worst case.
-  # - Media calls (#media_context, AutomatoAgents::Media::Converter): no retry, (40 + 40) = 80 s
-  #   per call. No conversion starts once Media::TurnInput::MEDIA_TIME_BUDGET (30 s) has passed,
-  #   so the media of a turn take at most ~30 + 80 = 110 s, whatever the number of attachments.
-  # Together, ~280 s in the very worst case, under the lock. Caveat: the read timeout restarts
+  # - Media calls (#media_context, AutomatoAgents::Media::Converter): no retry, (30 + 30) = 60 s
+  #   per call. No conversion starts once Media::TurnInput::MEDIA_TIME_BUDGET (20 s) has passed,
+  #   so the media of a turn take at most ~20 + 60 = 80 s, whatever the number of attachments,
+  #   plus reading the files from storage (local disk in production; on S3 the aws-sdk read
+  #   timeout adds up to 60 s for the one file being read).
+  # Together, ~250 s in the very worst case (~310 s with a stalled S3 read), under the lock. Caveat: the read timeout restarts
   # on every chunk read, so a server that keeps trickling bytes can outlast it.
   REQUEST_TIMEOUT = 20
   MAX_RETRIES = 1
   RETRY_MAX_INTERVAL = 5
   # A transcription or a PDF read answers in one longer response: a longer timeout, no retry.
-  MEDIA_REQUEST_TIMEOUT = 40
+  MEDIA_REQUEST_TIMEOUT = 30
 
   def initialize(account:)
     @account = account

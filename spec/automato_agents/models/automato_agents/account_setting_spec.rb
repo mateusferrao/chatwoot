@@ -147,9 +147,9 @@ RSpec.describe AutomatoAgents::AccountSetting do
   describe 'media' do
     let(:setting) { build(:automato_agents_account_setting, account: account) }
 
-    it 'uses the recommended media model, the native PDF engine and 20 MB by default' do
+    it 'uses the recommended media model, the native PDF engine and 15 MB by default' do
       expect(described_class.for(account)).to have_attributes(media_model: 'google/gemini-2.5-flash-lite', pdf_engine: 'native',
-                                                              media_max_file_mb: 20)
+                                                              media_max_file_mb: 15)
     end
 
     it 'requires a media model' do
@@ -170,13 +170,13 @@ RSpec.describe AutomatoAgents::AccountSetting do
       expect(setting.errors[:pdf_engine]).to be_present
     end
 
-    it 'accepts a file limit of whole megabytes from 1 to 50' do
-      [1, 50].each do |megabytes|
+    it 'accepts a file limit of whole megabytes from 1 to 20' do
+      [1, 20].each do |megabytes|
         setting.media_max_file_mb = megabytes
         expect(setting).to be_valid
       end
 
-      [0, 51, 2.5, 'abc', nil].each do |megabytes|
+      [0, 21, 2.5, 'abc', nil].each do |megabytes|
         setting.media_max_file_mb = megabytes
         expect(setting).not_to be_valid
         expect(setting.errors[:media_max_file_mb]).to be_present

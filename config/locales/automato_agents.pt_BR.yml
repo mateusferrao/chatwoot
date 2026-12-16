@@ -100,6 +100,10 @@ pt_BR:
       inbox_linked_to_another_bot: "A caixa de entrada '%{inbox}' já está ligada a outro bot. Remova esse vínculo antes de adicioná-la a uma equipe de agentes."
     agent_versions:
       restored_note: 'Restaurada da versão %{number}'
+    pdf_engines:
+      native: 'Leitor do próprio modelo (mais barato)'
+      mistral-ocr: 'OCR da Mistral (US$ 2 por mil páginas)'
+      cloudflare-ai: 'Cloudflare AI (grátis, sem OCR)'
     budget_policies:
       handoff: 'Passar para humanos'
       cheaper_model: 'Responder com o modelo econômico'

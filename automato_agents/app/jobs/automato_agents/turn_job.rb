@@ -3,7 +3,7 @@ class AutomatoAgents::TurnJob < ApplicationJob
 
   # A turn converts the attachments it answers (media calls, bounded by Media::TurnInput) and
   # makes up to two chat calls (the conversation summary and the answer), all budgeted in
-  # AutomatoAgents::Llm::OpenRouterProvider (~280 s in the very worst case). The lock outlives
+  # AutomatoAgents::Llm::OpenRouterProvider (~250 s in the very worst case). The lock outlives
   # it: an expired lock would let the next turn answer the same messages again.
   LOCK_TIMEOUT = 300
   LOCK_RETRY_DELAY = 5.seconds
