@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_16_213758) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_16_214845) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -341,7 +341,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_16_213758) do
     t.string "cheaper_model", default: "google/gemini-2.5-flash-lite", null: false
     t.text "budget_exceeded_message", default: "No momento vou te passar para alguém da nossa equipe, que já vai te responder.", null: false
     t.integer "debounce_seconds", default: 8, null: false
-    t.text "unsupported_input_message", default: "Por enquanto só consigo ler mensagens de texto. Pode me escrever o que você precisa?", null: false
+    t.text "unsupported_input_message", default: "Não consegui abrir o que você enviou. Pode me escrever o que você precisa?", null: false
     t.integer "history_messages_limit", default: 20, null: false
     t.string "media_model", default: "google/gemini-2.5-flash-lite", null: false
     t.string "pdf_engine", default: "native", null: false

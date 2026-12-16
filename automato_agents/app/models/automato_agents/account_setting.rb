@@ -17,7 +17,7 @@
 #  pdf_engine              :string           default("native"), not null
 #  usd_brl_rate            :decimal(10, 4)   default(5.5), not null
 #  created_at              :datetime         not null
-#  unsupported_input_message :text           default("Por enquanto só consigo ler mensagens de texto. Pode me escrever o que você precisa?"), not null
+#  unsupported_input_message :text           default("Não consegui abrir o que você enviou. Pode me escrever o que você precisa?"), not null
 #  updated_at              :datetime         not null
 #  account_id              :bigint           not null
 #
