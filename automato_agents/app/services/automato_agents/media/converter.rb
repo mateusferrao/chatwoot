@@ -4,6 +4,7 @@
 # it without calling the AI again.
 # - audio: literal transcription by the account media model;
 # - image: objective description with every visible text transcribed, by the media model;
+# - sticker: one short sentence on what it shows and the reaction it expresses, by the media model;
 # - PDF: read through the OpenRouter file-parser plugin with the account PDF engine, the media
 #   model answering;
 # - TXT/CSV: read directly, no AI; location: written from its coordinates, no AI.
@@ -22,7 +23,7 @@ class AutomatoAgents::Media::Converter
   # Encoding of text files that are not UTF-8, the usual one of Brazilian spreadsheets.
   FALLBACK_TEXT_ENCODING = Encoding::Windows_1252
   PDF_PLUGIN_ID = 'file-parser'.freeze
-  USAGE_KINDS = { audio: 'transcription', image: 'vision', pdf: 'ocr' }.freeze
+  USAGE_KINDS = { audio: 'transcription', image: 'vision', sticker: 'vision', pdf: 'ocr' }.freeze
 
   INSTRUCTIONS = <<~TEXT.freeze
     Você converte em texto os anexos que clientes enviam a um atendimento por WhatsApp.
@@ -33,6 +34,7 @@ class AutomatoAgents::Media::Converter
     audio: 'Transcreva este áudio literalmente, sem resumir nem corrigir. Se não houver fala, responda: (áudio sem fala).',
     image: 'Descreva esta imagem de forma objetiva para um atendente que não pode vê-la, em até 8 linhas. ' \
            'Transcreva literalmente todo texto visível (documentos, comprovantes, prints de tela).',
+    sticker: 'Esta é uma figurinha de WhatsApp. Diga em uma frase curta o que ela mostra e que reação ou emoção expressa.',
     pdf: 'Extraia o texto deste PDF na ordem em que aparece, sem resumir. Mantenha números, valores e datas como estão.'
   }.freeze
 

@@ -7,15 +7,20 @@ class AutomatoAgents::Media::MessageText
   # no nesting of the tag can close the block early.
   NEUTRAL_BRACKETS = ['<>', '‹›'].freeze
 
+  TRUNCATED_NOTE = '[… o restante foi omitido]'.freeze
+
   # With the texts already kept in the attachments' meta (history and summary: never converts).
-  def self.stored(message)
-    new(message, message.attachments.to_h { |attachment| [attachment.id, AutomatoAgents::Media::Kind.stored_text(attachment)] })
+  # max_attachment_chars: keeps only the beginning of each attachment text (nil: whole).
+  def self.stored(message, max_attachment_chars: nil)
+    texts = message.attachments.to_h { |attachment| [attachment.id, AutomatoAgents::Media::Kind.stored_text(attachment)] }
+    new(message, texts, max_attachment_chars: max_attachment_chars)
   end
 
   # attachment_texts: the text of each attachment of the message by id (nil: no text)
-  def initialize(message, attachment_texts)
+  def initialize(message, attachment_texts, max_attachment_chars: nil)
     @message = message
     @attachment_texts = attachment_texts
+    @max_attachment_chars = max_attachment_chars
   end
 
   # Whether the message has something the agent can read: content or a converted attachment.
@@ -37,6 +42,12 @@ class AutomatoAgents::Media::MessageText
     text = @attachment_texts[attachment.id]
     return AutomatoAgents::Media::Kind.unopened_note(attachment) if text.blank?
 
-    "#{AutomatoAgents::Media::Kind.label(attachment)}\n<#{TAG}>\n#{text.tr(*NEUTRAL_BRACKETS)}\n</#{TAG}>"
+    "#{AutomatoAgents::Media::Kind.label(attachment)}\n<#{TAG}>\n#{shortened(text).tr(*NEUTRAL_BRACKETS)}\n</#{TAG}>"
+  end
+
+  def shortened(text)
+    return text if @max_attachment_chars.nil? || text.length <= @max_attachment_chars
+
+    "#{text.first(@max_attachment_chars)}\n#{TRUNCATED_NOTE}"
   end
 end

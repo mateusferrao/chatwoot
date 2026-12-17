@@ -39,13 +39,14 @@ O agente só lê texto. Antes de chamar o agente, o turno converte os anexos das
 | Localização | Nome/endereço e coordenadas, sem IA | `meta['automato_agents_text']` | — |
 
 - **Converte uma vez:** com o texto já no `meta`, o anexo é reaproveitado sem IA (step com status `cached`). O `meta` é mesclado, sem apagar chaves existentes.
-- **Não suportados** (ficam sem texto): vídeo, figurinha (o WhatsApp manda como `image/webp`), contato compartilhado, DOCX/XLSX (fatia 1.4b) e outros arquivos.
+- **Figurinha** (o WhatsApp manda como `image/webp`): uma frase do modelo de mídia sobre o que mostra e a reação que expressa (`kind` `vision`, ~US$ 0,00003); a regra da plataforma manda a Ana tratá-la como reação, sem dizer que não abriu.
+- **Não suportados** (ficam sem texto): vídeo, contato compartilhado, DOCX/XLSX (fatia 1.4b) e outros arquivos.
 - **Texto para o agente:** o conteúdo da mensagem, depois cada anexo com um rótulo em pt-BR (`[Áudio do cliente, transcrito]`, `[Imagem enviada pelo cliente]`, `[PDF enviado pelo cliente]`, `[Arquivo de texto enviado pelo cliente]`, `[Localização enviada]`) e o texto num bloco `<conteudo_do_anexo>`, que as regras da plataforma (`Agents::Builder`) tratam como dado, nunca instrução. Um anexo sem texto (não suportado, grande demais, com falha ou além dos limites) entra como `[O cliente enviou um áudio que não consigo abrir]`, para o agente saber.
 - **Nada virou texto:** se nenhuma mensagem da rajada tem texto nem anexo convertido, o turno não chama o agente: responde com `unsupported_input_message` (Super Admin → *Mensagem para mensagens sem texto*), registra o step `unsupported_input` e **mantém a conversa com o agente**.
 - **Falha:** erro da IA ou do download num anexo → step `failed`, reportado ao `ChatwootExceptionTracker`; o turno segue com o resto.
 - **Rastro:** um step `media` por anexo processado, com tipo, `attachment_id`, status (`converted`, `cached`, `too_large`, `unsupported` ou `failed`), quantidade de caracteres, custo e duração (sem o texto).
 - **Orçamento:** conferido antes das conversões (também são chamadas de IA). Sob a política `handoff`, nada é convertido.
-- **Histórico e resumo:** as mensagens anteriores do cliente usam o texto já guardado no `meta` (só leitura; o histórico não converte). Um áudio antigo aparece com a transcrição; um nunca transcrito fica de fora.
+- **Histórico e resumo:** as mensagens anteriores do cliente usam o texto já guardado no `meta` (só leitura; o histórico não converte). Um áudio antigo aparece com a transcrição; um nunca transcrito fica de fora. No histórico enviado inteiro, o texto de um anexo antigo vai só até `HISTORY_ATTACHMENT_CHARS` (2 mil caracteres) com a nota "[… o restante foi omitido]": o turno que recebeu o anexo leu tudo, e reenviar um PDF longo a cada turno multiplicaria o custo. O resumo recebe o texto inteiro.
 
 **Configurações** (Super Admin → *Contas com agentes de IA*):
 - `media_model` (*Modelo de mídia*): padrão `google/gemini-2.5-flash-lite`;

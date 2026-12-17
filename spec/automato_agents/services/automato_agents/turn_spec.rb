@@ -436,6 +436,24 @@ RSpec.describe AutomatoAgents::Turn do
       expect(a_list_of_requests.size).to eq(2)
     end
 
+    it 'sends only the beginning of a long attachment in the history, and the whole text to the summary' do
+      stub_const('AutomatoAgents::Chatwoot::ConversationHistory::HISTORY_ATTACHMENT_CHARS', 5)
+      AutomatoAgents::AccountSetting.find_by!(account: account).update!(history_messages_limit: 3)
+      stub_summaries
+      old_message(:incoming, 'Oi')
+      bot_message('Olá!')
+      pdf = old_message(:incoming, nil)
+      pdf.attachments.create!(account: account, file_type: :file, meta: { 'automato_agents_text' => 'Página 1 e página 2' },
+                              file: { io: StringIO.new('%PDF'), filename: 'a.pdf', content_type: 'application/pdf' })
+      bot_message('Recebi o PDF.')
+      deliver('E então?')
+      run_scheduled_turns
+
+      expect(history_sent_to_model(agent_requests.sole).first)
+        .to eq(['user', "[PDF enviado pelo cliente]\n<conteudo_do_anexo>\nPágin\n[… o restante foi omitido]\n</conteudo_do_anexo>"])
+      expect(input_sent_to_model(summary_requests.sole)).to include('Oi')
+    end
+
     it 'leaves out a previous audio that was never transcribed' do
       old_message(:incoming, nil).attachments.create!(account: account, file_type: :audio,
                                                       file: { io: StringIO.new('ogg'), filename: 'a.ogg', content_type: 'audio/ogg' })

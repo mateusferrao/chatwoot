@@ -1,7 +1,7 @@
 # What the media port (AutomatoAgents::Media::Converter) makes of an attachment: its kind
-# (:audio, :image, :pdf, :text or :location; nil when it is not supported), where its text is
-# kept in Attachment#meta, and how the agent sees it. Video, stickers (WhatsApp sends them as
-# image/webp), shared contacts, office documents and other files are not supported.
+# (:audio, :image, :sticker, :pdf, :text or :location; nil when it is not supported), where its
+# text is kept in Attachment#meta, and how the agent sees it. Stickers are WhatsApp's image/webp
+# images. Video, shared contacts, office documents and other files are not supported.
 class AutomatoAgents::Media::Kind
   # The input_audio formats OpenRouter accepts, by content type.
   AUDIO_FORMATS = {
@@ -25,6 +25,7 @@ class AutomatoAgents::Media::Kind
   LABELS = {
     audio: '[Áudio do cliente, transcrito]',
     image: '[Imagem enviada pelo cliente]',
+    sticker: '[Figurinha enviada pelo cliente]',
     pdf: '[PDF enviado pelo cliente]',
     text: '[Arquivo de texto enviado pelo cliente]',
     location: '[Localização enviada]'
@@ -40,7 +41,7 @@ class AutomatoAgents::Media::Kind
     case attachment.file_type
     when 'location' then :location
     when 'audio' then :audio if AUDIO_FORMATS.key?(content_type(attachment))
-    when 'image' then :image if IMAGE_CONTENT_TYPES.include?(content_type(attachment))
+    when 'image' then image_kind(attachment)
     when 'file' then file_kind(attachment)
     end
   end
@@ -77,6 +78,14 @@ class AutomatoAgents::Media::Kind
     noun = content_type(attachment) == STICKER_CONTENT_TYPE ? STICKER_NOUN : NOUNS.fetch(attachment.file_type, DEFAULT_NOUN)
     "[O cliente enviou #{noun} que não consigo abrir]"
   end
+
+  def self.image_kind(attachment)
+    content_type = content_type(attachment)
+    return :sticker if content_type == STICKER_CONTENT_TYPE
+
+    :image if IMAGE_CONTENT_TYPES.include?(content_type)
+  end
+  private_class_method :image_kind
 
   def self.file_kind(attachment)
     content_type = content_type(attachment)

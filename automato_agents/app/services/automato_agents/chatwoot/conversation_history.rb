@@ -6,13 +6,16 @@
 # the conversation summary yet are the ones to fold into it. Private notes and activity messages
 # are left out. A customer message reads with the text its attachments got from the media port
 # (AutomatoAgents::Media::MessageText.stored: only what is already kept, nothing is converted
-# here), so an old audio shows as its transcription.
+# here), so an old audio shows as its transcription. In the history sent whole, a long attachment
+# text (e.g. a PDF) keeps only its beginning: the turn that received it read it all, and every
+# later turn would pay for it again; the summary gets it whole.
 class AutomatoAgents::Chatwoot::ConversationHistory
   HUMAN_PREFIX = '[Atendente humano] '.freeze
   SPEAKER_LABELS = { customer: 'Cliente', agent: 'Agente', human: 'Atendente humano' }.freeze
   # Bounds the first summary of a long conversation the agent starts serving (e.g. a team
   # switched on in an inbox with old conversations): only its latest messages are summarized.
   MAX_MESSAGES_TO_SUMMARIZE = 200
+  HISTORY_ATTACHMENT_CHARS = 2_000
 
   # answering_ids: the customer messages the turn answers. summarized_through: the last message
   # already in the summary (nil when there is no summary).
@@ -32,7 +35,7 @@ class AutomatoAgents::Chatwoot::ConversationHistory
   def entries
     speakers(recent_messages).map do |message, speaker|
       case speaker
-      when :customer then { role: :user, content: text(message) }
+      when :customer then { role: :user, content: text(message, max_attachment_chars: HISTORY_ATTACHMENT_CHARS) }
       when :human then { role: :assistant, content: "#{HUMAN_PREFIX}#{text(message)}" }
       else { role: :assistant, content: text(message) }
       end
@@ -64,10 +67,10 @@ class AutomatoAgents::Chatwoot::ConversationHistory
 
   # A customer message with its attachments' kept text; blank when it has nothing readable
   # (e.g. an audio never transcribed). The others by their content.
-  def text(message)
+  def text(message, max_attachment_chars: nil)
     return message.content.to_s unless message.incoming?
 
-    message_text = AutomatoAgents::Media::MessageText.stored(message)
+    message_text = AutomatoAgents::Media::MessageText.stored(message, max_attachment_chars: max_attachment_chars)
     message_text.readable? ? message_text.to_s : ''
   end
 
