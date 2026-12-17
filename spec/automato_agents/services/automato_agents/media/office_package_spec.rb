@@ -37,6 +37,15 @@ RSpec.describe AutomatoAgents::Media::OfficePackage do
     expect(names(package, 'big.xml')).to eq(['a'] + (['b'] * 10))
   end
 
+  it 'stops reading parts once the whole file budget is spent' do
+    stub_const("#{described_class}::MAX_TOTAL_BYTES", 300)
+    package = described_class.new(zip('a.xml' => "<a>#{'<b/>' * 50}</a>", 'c.xml' => "<c>#{'<d/>' * 50}</c>", 'e.xml' => '<e/>'))
+
+    expect(names(package, 'a.xml').size).to eq(51)
+    expect(names(package, 'c.xml')).to eq(['c'] + (['d'] * 22))
+    expect(names(package, 'e.xml')).to eq([])
+  end
+
   it 'raises on malformed XML within the limit' do
     package = described_class.new(zip('bad.xml' => '<a><b></a>'))
 

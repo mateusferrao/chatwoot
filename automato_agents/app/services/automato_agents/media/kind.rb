@@ -17,12 +17,14 @@ class AutomatoAgents::Media::Kind
   PDF_CONTENT_TYPE = 'application/pdf'.freeze
   TEXT_CONTENT_TYPES = %w[text/plain text/csv].freeze
   TEXT_EXTENSIONS = %w[txt csv].freeze
-  # Office files by content type, or by extension when sent as a generic zip or binary file.
+  # Office files by content type, or by extension when sent as a generic zip or binary file (a
+  # renamed .doc keeps its own content type and stays unsupported).
   OFFICE_CONTENT_TYPES = {
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => :docx,
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => :xlsx
   }.freeze
   OFFICE_EXTENSIONS = { 'docx' => :docx, 'xlsx' => :xlsx }.freeze
+  GENERIC_CONTENT_TYPES = %w[application/zip application/x-zip-compressed application/octet-stream].freeze
 
   # The core already shows transcribed_text under the audio in the dashboard.
   AUDIO_META_KEY = 'transcribed_text'.freeze
@@ -100,12 +102,19 @@ class AutomatoAgents::Media::Kind
     return if content_type.nil?
     return :pdf if content_type == PDF_CONTENT_TYPE
 
-    office_kind = OFFICE_CONTENT_TYPES[content_type] || OFFICE_EXTENSIONS[extension(attachment)]
+    office_kind = office_kind(attachment, content_type)
     return office_kind if office_kind
 
     :text if TEXT_CONTENT_TYPES.include?(content_type) || TEXT_EXTENSIONS.include?(extension(attachment))
   end
   private_class_method :file_kind
+
+  def self.office_kind(attachment, content_type)
+    return OFFICE_CONTENT_TYPES[content_type] if OFFICE_CONTENT_TYPES.key?(content_type)
+
+    OFFICE_EXTENSIONS[extension(attachment)] if GENERIC_CONTENT_TYPES.include?(content_type)
+  end
+  private_class_method :office_kind
 
   def self.extension(attachment)
     (attachment.extension.presence || File.extname(attachment.file.filename.to_s).delete_prefix('.')).to_s.downcase

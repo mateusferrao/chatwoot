@@ -42,7 +42,17 @@ O agente só lê texto. Antes de chamar o agente, o turno converte os anexos das
 
 - **Converte uma vez:** com o texto já no `meta`, o anexo é reaproveitado sem IA (step com status `cached`). O `meta` é mesclado, sem apagar chaves existentes.
 - **Figurinha** (o WhatsApp manda como `image/webp`): uma frase do modelo de mídia sobre o que mostra e a reação que expressa (`kind` `vision`, ~US$ 0,00003); a regra da plataforma manda a Ana tratá-la como reação, sem dizer que não abriu.
-- **DOCX/XLSX:** reconhecidos pelo content type ou, quando chegam como arquivo genérico (zip, binário), pela extensão `.docx`/`.xlsx`. O arquivo é um zip de XMLs, lido com o `rubyzip` e o leitor de XML em fluxo do Nokogiri (`Media::OfficePackage`), sem gravar nada em disco, com limites para arquivos enviados por qualquer pessoa: no máximo 1.000 entradas no zip, 20 MB descompactados por parte (o resto da parte é ignorado; um zip-bomba lê só o começo), sem rede nem entidades externas no XML, e a leitura para nos 20 mil caracteres. Sem texto ou arquivo danificado → step `failed`.
+- **DOCX/XLSX:** reconhecidos pelo content type ou, quando chegam como arquivo genérico (`application/zip`, `application/octet-stream`), pela extensão `.docx`/`.xlsx`. Um `.doc` renomeado mantém seu content type e continua sem suporte.
+  - **Como é lido:** o arquivo é um zip de XMLs, lido com o `rubyzip` e o leitor de XML em fluxo do Nokogiri (`Media::OfficePackage`), a partir do arquivo temporário do `blob.open`. Cada parte é descompactada e analisada aos poucos, nunca inteira na memória.
+  - **Limites contra arquivos montados para derrubar o serviço:**
+    - no máximo 1.000 entradas no zip;
+    - 10 MB descompactados por parte e 15 MB no arquivo todo (o que passa disso é ignorado). Isso também limita o tempo: no pior caso medido, um XML com milhões de nós vazios, ~0,6 s por MB;
+    - o limite de 1.000 entradas só é checado depois de ler o diretório do zip: um zip de 15 MB com dezenas de milhares de entradas usa ~160 MB e ~2 s antes de ser recusado (risco aceito, abaixo do limite de 1 GB do `chatwoot-agents`);
+    - até 50 abas, cada parte lida uma vez só (abas repetidas que apontam para a mesma parte não multiplicam o trabalho);
+    - cada texto compartilhado do XLSX e cada célula cortados no que ainda falta dos 20 mil caracteres;
+    - XML sem rede nem entidades externas.
+  - **Falha:** sem texto (documento vazio, planilha sem linhas) ou arquivo danificado → step `failed`.
+  - **Fica de fora:** caixas de texto aparecem uma vez (a cópia `mc:Fallback` do Word é ignorada); texto excluído ou movido (controle de alterações) também fica de fora.
 - **PDF continua com a IA:** a extração local (`pdf-reader`) ficou de fora. Ela descompacta os fluxos do PDF inteiros na memória, então um PDF malicioso de cliente poderia estourar a memória do `chatwoot-agents`. A leitura `native` do OpenRouter custa ~US$ 0,0004 por 39 páginas e lê PDF escaneado. A extração local volta a ser avaliada na base de conhecimento (fatia 1.5), onde os arquivos vêm da Automato.
 - **Não suportados** (ficam sem texto): vídeo, contato compartilhado, Word e Excel antigos (`.doc`, `.xls`) e outros arquivos.
 - **Texto para o agente:** o conteúdo da mensagem, depois cada anexo com um rótulo em pt-BR (`[Áudio do cliente, transcrito]`, `[Imagem enviada pelo cliente]`, `[PDF enviado pelo cliente]`, `[Arquivo de texto enviado pelo cliente]`, `[Localização enviada]`) e o texto num bloco `<conteudo_do_anexo>`, que as regras da plataforma (`Agents::Builder`) tratam como dado, nunca instrução. Um anexo sem texto (não suportado, grande demais, com falha ou além dos limites) entra como `[O cliente enviou um áudio que não consigo abrir]`, para o agente saber.

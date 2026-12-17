@@ -281,6 +281,18 @@ RSpec.describe AutomatoAgents::Media::Converter do
       expect(completion_stub).not_to have_been_requested
     end
 
+    it 'reads an XLSX by its content type, whatever its name' do
+      file = attach(:file, content: xlsx, filename: 'planilha', content_type: xlsx_type)
+
+      expect(converter.convert(file)).to eq("Planilha: Preços\nLimpeza | 180")
+    end
+
+    it 'does not open a legacy Word file renamed to .docx' do
+      expect(converter.convert(attach(:file, filename: 'contrato.docx', content_type: 'application/msword'))).to be_nil
+
+      expect(media_step.output).to eq('status' => 'unsupported')
+    end
+
     it 'fails a DOCX without text and a damaged file, leaving them without text' do
       allow(ChatwootExceptionTracker).to receive(:new).and_return(instance_double(ChatwootExceptionTracker, capture_exception: nil))
       empty = attach(:file, content: docx, filename: 'vazio.docx', content_type: docx_type)

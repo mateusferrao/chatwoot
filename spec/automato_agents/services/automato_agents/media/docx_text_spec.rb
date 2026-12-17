@@ -39,6 +39,17 @@ RSpec.describe AutomatoAgents::Media::DocxText do
     expect(text_of(body)).to eq("novo\n\nfim")
   end
 
+  it 'reads a text box once and a moved paragraph once' do
+    mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+    box = '<w:p><w:r><w:t>CAIXA</w:t></w:r></w:p>'
+    body = "<w:p><w:r><w:t>Antes</w:t></w:r><mc:AlternateContent #{mc}><mc:Choice Requires=\"wps\"><w:drawing>#{box}</w:drawing></mc:Choice>" \
+           "<mc:Fallback><w:pict>#{box}</w:pict></mc:Fallback></mc:AlternateContent></w:p>" \
+           '<w:moveFrom><w:p><w:r><w:t>movido</w:t></w:r></w:p></w:moveFrom><w:p><w:r><w:t>depois</w:t></w:r></w:p>' \
+           '<w:moveTo><w:p><w:r><w:t>movido</w:t></w:r></w:p></w:moveTo>'
+
+    expect(text_of(body)).to eq("AntesCAIXA\n\ndepois\nmovido")
+  end
+
   it 'does not load external entities' do
     xml = %(<?xml version="1.0"?><!DOCTYPE d [<!ENTITY x SYSTEM "file:///etc/passwd">]>) +
           %(<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>a&x;b</w:t></w:r></w:p></w:body></w:document>)

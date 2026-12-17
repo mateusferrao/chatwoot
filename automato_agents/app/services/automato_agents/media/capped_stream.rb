@@ -1,6 +1,8 @@
 # A read-only view of a stream that ends after max_bytes, for the XML parts of a customer's
 # office file: a small zip entry can inflate to gigabytes, and only its beginning is needed.
 class AutomatoAgents::Media::CappedStream
+  attr_reader :read_bytes
+
   def initialize(stream, max_bytes)
     @stream = stream
     @max_bytes = max_bytes

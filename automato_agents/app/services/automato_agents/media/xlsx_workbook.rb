@@ -1,10 +1,11 @@
 # What an XLSX file says about its sheets, read once before them: the visible sheets in order
-# (name and part), the shared strings the cells point to, the cell styles that hold dates and the
+# (name and part, each part once, at most MAX_SHEETS), the shared strings the cells point to, the cell styles that hold dates and the
 # date system. Read through AutomatoAgents::Media::OfficePackage, so each part is bounded.
 class AutomatoAgents::Media::XlsxWorkbook
   WORKBOOK_PART = 'xl/workbook.xml'.freeze
   RELATIONSHIPS_PART = 'xl/_rels/workbook.xml.rels'.freeze
   HIDDEN_STATES = %w[hidden veryHidden].freeze
+  MAX_SHEETS = 50
   PACKAGE = AutomatoAgents::Media::OfficePackage
 
   Sheet = Struct.new(:name, :part)
@@ -46,10 +47,11 @@ class AutomatoAgents::Media::XlsxWorkbook
 
   def visible_sheets
     targets = relationship_targets
-    @sheet_entries.reject { |entry| HIDDEN_STATES.include?(entry['state']) }.filter_map do |entry|
+    sheets = @sheet_entries.reject { |entry| HIDDEN_STATES.include?(entry['state']) }.filter_map do |entry|
       target = targets[entry['id']]
       Sheet.new(entry['name'].to_s, part_path(target)) if target
     end
+    sheets.uniq(&:part).first(MAX_SHEETS)
   end
 
   def relationship_targets

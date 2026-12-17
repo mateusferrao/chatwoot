@@ -12,12 +12,16 @@ RSpec.describe AutomatoAgents::Media::XlsxText do
     %(<styleSheet xmlns="#{main_ns}">#{formats}<cellStyleXfs count="1"><xf numFmtId="14"/></cellStyleXfs>#{cell_formats}</styleSheet>)
   end
   let(:date1904) { false }
+  let(:sheet_targets) { {} }
+  let(:with_styles) { true }
   let(:sheets) do
     [
       ['Clientes', '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>' \
                    '<row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2" s="3"><v>1234.5</v></c></row>' \
                    '<row r="3"><c r="A3"/></row><row r="4"><c r="C4" t="b"><v>1</v></c></row>'],
-      ['Oculta', '<row r="1"><c r="A1" t="inlineStr"><is><t>segredo</t></is></c></row>', 'hidden']
+      ['Oculta', '<row r="1"><c r="A1" t="inlineStr"><is><t>segredo</t></is></c></row>', 'hidden'],
+      ['Muito oculta', '<row r="1"><c r="A1" t="inlineStr"><is><t>segredo</t></is></c></row>', 'veryHidden'],
+      ['Sem linhas', '<row r="1"><c r="A1"/></row>']
     ]
   end
 
@@ -37,19 +41,18 @@ RSpec.describe AutomatoAgents::Media::XlsxText do
     %(<workbook xmlns="#{main_ns}" xmlns:r="#{rel_ns}"><workbookPr date1904="#{date1904 ? 1 : 0}"/><sheets>#{entries.join}</sheets></workbook>)
   end
 
+  # sheet_targets: the part of each sheet (by default its own).
   def relationships_xml
     entries = sheets.each_index.map do |index|
-      target = index.zero? ? '/xl/worksheets/sheet1.xml' : "worksheets/sheet#{index + 1}.xml"
+      target = index.zero? ? '/xl/worksheets/sheet1.xml' : "worksheets/sheet#{sheet_targets.fetch(index, index) + 1}.xml"
       %(<Relationship Id="rId#{index + 1}" Type="#{rel_ns}/worksheet" Target="#{target}"/>)
     end
     %(<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">#{entries.join}</Relationships>)
   end
 
   def text
-    parts = {
-      'xl/workbook.xml' => workbook_xml, 'xl/_rels/workbook.xml.rels' => relationships_xml,
-      'xl/sharedStrings.xml' => shared_strings_xml, 'xl/styles.xml' => styles
-    }
+    parts = { 'xl/workbook.xml' => workbook_xml, 'xl/_rels/workbook.xml.rels' => relationships_xml }
+    parts.merge!('xl/sharedStrings.xml' => shared_strings_xml, 'xl/styles.xml' => styles) if with_styles
     sheets.each_with_index { |(_name, rows), index| parts["xl/worksheets/sheet#{index + 1}.xml"] = sheet_xml(rows) }
     bytes = Zip::OutputStream.write_buffer do |zip|
       parts.each do |name, content|
@@ -60,7 +63,7 @@ RSpec.describe AutomatoAgents::Media::XlsxText do
     described_class.new(AutomatoAgents::Media::OfficePackage.new(bytes), max_chars: max_chars).text
   end
 
-  it 'writes the visible sheets row by row, with shared, rich and boolean cells in their columns' do
+  it 'writes the visible sheets with rows, row by row, with shared, rich and boolean cells in their columns' do
     expect(text).to eq("Planilha: Clientes\nNome | Valor\nAna Souza | 1234.5\n |  | VERDADEIRO")
   end
 
@@ -80,6 +83,50 @@ RSpec.describe AutomatoAgents::Media::XlsxText do
       it 'counts days from 1904' do
         expect(text).to start_with("Planilha: Datas\n02/01/2029 |")
       end
+    end
+  end
+
+  context 'without shared strings nor styles' do
+    let(:with_styles) { false }
+    let(:sheets) { [['Simples', '<row><c r="a1" t="inlineStr"><is><t>só texto</t></is></c><c r="?"><v>45658</v></c></row>']] }
+
+    it 'reads inline strings and plain numbers, placing a lowercase or invalid reference by order' do
+      expect(text).to eq("Planilha: Simples\nsó texto | 45658")
+    end
+  end
+
+  context 'with numbers Excel shows in its own way' do
+    let(:sheets) { [['Números', '<row><c s="1"><v>1</v></c><c s="1"><v>59</v></c><c s="1"><v>61</v></c><c><v>1e-7</v></c></row>']] }
+
+    it 'keeps the dates before March 1900 on Excel days and small fractions readable' do
+      expect(text).to eq("Planilha: Números\n01/01/1900 | 28/02/1900 | 01/03/1900 | 1e-07")
+    end
+  end
+
+  context 'without any row' do
+    let(:sheets) { [['Vazia', ''], ['Também vazia', '<row/>']] }
+
+    it 'is blank' do
+      expect(text).to eq('')
+    end
+  end
+
+  context 'with sheets that point to the same part' do
+    let(:sheets) { [['Uma', '<row><c><v>1</v></c></row>'], ['Cópia', ''], ['Outra cópia', '']] }
+    let(:sheet_targets) { { 1 => 0, 2 => 0 } }
+
+    it 'reads the part once' do
+      expect(text).to eq("Planilha: Uma\n1")
+    end
+  end
+
+  context 'with many cells pointing to one huge shared string' do
+    let(:max_chars) { 1_000 }
+    let(:shared_strings) { ['x' * 3_000_000] }
+    let(:sheets) { [['Grande', "<row>#{'<c t="s"><v>0</v></c>' * 30}</row>"]] }
+
+    it 'cuts the cells to the characters still missing' do
+      expect(text).to eq("Planilha: Grande\n#{'x' * 983}")
     end
   end
 
