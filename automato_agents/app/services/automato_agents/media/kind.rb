@@ -1,7 +1,7 @@
 # What the media port (AutomatoAgents::Media::Converter) makes of an attachment: its kind
-# (:audio, :image, :sticker, :pdf, :text or :location; nil when it is not supported), where its
+# (:audio, :image, :sticker, :pdf, :docx, :xlsx, :text or :location; nil when it is not supported), where its
 # text is kept in Attachment#meta, and how the agent sees it. Stickers are WhatsApp's image/webp
-# images. Video, shared contacts, office documents and other files are not supported.
+# images. Video, shared contacts, legacy office files (.doc, .xls) and other files are not supported.
 class AutomatoAgents::Media::Kind
   # The input_audio formats OpenRouter accepts, by content type.
   AUDIO_FORMATS = {
@@ -17,6 +17,12 @@ class AutomatoAgents::Media::Kind
   PDF_CONTENT_TYPE = 'application/pdf'.freeze
   TEXT_CONTENT_TYPES = %w[text/plain text/csv].freeze
   TEXT_EXTENSIONS = %w[txt csv].freeze
+  # Office files by content type, or by extension when sent as a generic zip or binary file.
+  OFFICE_CONTENT_TYPES = {
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => :docx,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => :xlsx
+  }.freeze
+  OFFICE_EXTENSIONS = { 'docx' => :docx, 'xlsx' => :xlsx }.freeze
 
   # The core already shows transcribed_text under the audio in the dashboard.
   AUDIO_META_KEY = 'transcribed_text'.freeze
@@ -27,6 +33,8 @@ class AutomatoAgents::Media::Kind
     image: '[Imagem enviada pelo cliente]',
     sticker: '[Figurinha enviada pelo cliente]',
     pdf: '[PDF enviado pelo cliente]',
+    docx: '[Documento do Word enviado pelo cliente]',
+    xlsx: '[Planilha do Excel enviada pelo cliente]',
     text: '[Arquivo de texto enviado pelo cliente]',
     location: '[Localização enviada]'
   }.freeze
@@ -91,6 +99,9 @@ class AutomatoAgents::Media::Kind
     content_type = content_type(attachment)
     return if content_type.nil?
     return :pdf if content_type == PDF_CONTENT_TYPE
+
+    office_kind = OFFICE_CONTENT_TYPES[content_type] || OFFICE_EXTENSIONS[extension(attachment)]
+    return office_kind if office_kind
 
     :text if TEXT_CONTENT_TYPES.include?(content_type) || TEXT_EXTENSIONS.include?(extension(attachment))
   end

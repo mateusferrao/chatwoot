@@ -7,6 +7,7 @@
 # - sticker: one short sentence on what it shows and the reaction it expresses, by the media model;
 # - PDF: read through the OpenRouter file-parser plugin with the account PDF engine, the media
 #   model answering;
+# - DOCX/XLSX: read by our own code (Media::DocxText, Media::XlsxText), no AI;
 # - TXT/CSV: read directly, no AI; location: written from its coordinates, no AI.
 # Each AI call goes to the ledger (kinds transcription, vision and ocr, with the cost OpenRouter
 # reports, which includes the OCR fee) and each attachment to the run trace (media step, without
@@ -78,6 +79,7 @@ class AutomatoAgents::Media::Converter
     case kind
     when :location then [location_text(attachment), nil]
     when :text then [text_file(attachment), nil]
+    when :docx, :xlsx then [office_text(kind, attachment), nil]
     else ask_model(kind, attachment)
     end
   end
@@ -120,6 +122,16 @@ class AutomatoAgents::Media::Converter
     content = utf8_text(blob.download_chunk(0...[blob.byte_size, MAX_TEXT_BYTES].min))
     text = content.strip.first(MAX_TEXT_CHARS)
     raise BlankTextError, 'the text file is empty' if text.blank?
+
+    text
+  end
+
+  def office_text(kind, attachment)
+    reader = kind == :docx ? AutomatoAgents::Media::DocxText : AutomatoAgents::Media::XlsxText
+    text = attachment.file.blob.open do |file|
+      reader.new(AutomatoAgents::Media::OfficePackage.new(file), max_chars: MAX_TEXT_CHARS).text
+    end
+    raise BlankTextError, "the #{kind} file has no text" if text.blank?
 
     text
   end

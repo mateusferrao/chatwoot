@@ -25,4 +25,7 @@
 #   GHSA-cwmp-x65r-27fv, GHSA-c7j3-jq7p-v3pr, GHSA-qg8x-qm93-fw27,
 #   GHSA-v6hg-69pc-4f3f, GHSA-qrq6-rcpx-pmm6, GHSA-mrrj-5mhw-rcf2.
 # - grpc 1.86.0: GHSA-p3vr-xp4c-r8fh.
+# Gem do fork (não é antecipação de upstream): rubyzip 3.7.x, pedida no Gemfile (shared-paths.txt)
+# para os agentes lerem DOCX/XLSX. Com o "--theirs" o lockfile volta sem ela: rode "bundle lock"
+# depois do sync para reincluí-la (sem isso o build com lockfile congelado falha).
 Gemfile.lock
