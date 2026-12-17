@@ -52,7 +52,10 @@ RSpec.describe AutomatoAgents::Media::XlsxText do
 
   def text
     parts = { 'xl/workbook.xml' => workbook_xml, 'xl/_rels/workbook.xml.rels' => relationships_xml }
-    parts.merge!('xl/sharedStrings.xml' => shared_strings_xml, 'xl/styles.xml' => styles) if with_styles
+    if with_styles
+      parts['xl/sharedStrings.xml'] = shared_strings_xml
+      parts['xl/styles.xml'] = styles
+    end
     sheets.each_with_index { |(_name, rows), index| parts["xl/worksheets/sheet#{index + 1}.xml"] = sheet_xml(rows) }
     bytes = Zip::OutputStream.write_buffer do |zip|
       parts.each do |name, content|
