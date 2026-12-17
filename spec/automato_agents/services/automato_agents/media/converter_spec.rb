@@ -129,8 +129,20 @@ RSpec.describe AutomatoAgents::Media::Converter do
       expect(completion_stub).to have_been_requested.once
     end
 
-    it 'does not open a sticker' do
-      expect(converter.convert(attach(:image, filename: 'sticker.webp', content_type: 'image/webp'))).to be_nil
+    it 'describes a sticker as the reaction it expresses, recording the vision usage' do
+      sticker = attach(:image, content: 'fake webp', filename: 'sticker.webp', content_type: 'image/webp')
+
+      expect(converter.convert(sticker)).to eq(model_text)
+
+      expect(sticker.reload.meta).to eq('automato_agents_text' => model_text)
+      expect(user_parts).to include({ 'type' => 'text', 'text' => described_class::PROMPTS.fetch(:sticker) })
+      expect(user_parts).to include({ 'type' => 'image_url',
+                                      'image_url' => { 'url' => "data:image/webp;base64,#{Base64.strict_encode64('fake webp')}" } })
+      expect(AutomatoAgents::UsageEntry.sole.kind).to eq('vision')
+    end
+
+    it 'does not open an image format it does not read' do
+      expect(converter.convert(attach(:image, filename: 'foto.heic', content_type: 'image/heic'))).to be_nil
 
       expect(completion_stub).not_to have_been_requested
       expect(media_step.output).to eq('status' => 'unsupported')

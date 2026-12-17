@@ -17,6 +17,22 @@ RSpec.describe AutomatoAgents::Media::MessageText do
     )
   end
 
+  it 'labels a sticker as one' do
+    message.attachments.create!(account: account, file_type: :image, meta: { 'automato_agents_text' => 'Um gato fazendo joinha.' },
+                                file: { io: StringIO.new('webp'), filename: 'f.webp', content_type: 'image/webp' })
+
+    expect(described_class.stored(message.reload).to_s)
+      .to eq("[Figurinha enviada pelo cliente]\n<conteudo_do_anexo>\nUm gato fazendo joinha.\n</conteudo_do_anexo>")
+  end
+
+  it 'keeps only the beginning of a long attachment text when asked' do
+    attach(:audio, meta: { 'transcribed_text' => 'abcdefghij' })
+
+    expect(described_class.stored(message.reload, max_attachment_chars: 4).to_s)
+      .to eq("[Áudio do cliente, transcrito]\n<conteudo_do_anexo>\nabcd\n[… o restante foi omitido]\n</conteudo_do_anexo>")
+    expect(described_class.stored(message.reload, max_attachment_chars: 10).to_s).not_to include('omitido')
+  end
+
   it 'is not readable when no attachment has text, though it notes them' do
     attach(:audio)
     text = described_class.stored(message.reload)
