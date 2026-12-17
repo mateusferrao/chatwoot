@@ -35,12 +35,26 @@ O agente só lê texto. Antes de chamar o agente, o turno converte os anexos das
 | Áudio (ogg/opus do WhatsApp, mp3, wav, m4a, aac, flac) | Transcrição literal pelo modelo de mídia (`input_audio`) | `attachment.meta['transcribed_text']` (o painel mostra sob o áudio) | `transcription` |
 | Imagem (jpeg, png) | Descrição objetiva para o atendente, com todo texto visível transcrito | `meta['automato_agents_text']` | `vision` |
 | PDF | Plugin `file-parser` do OpenRouter com o leitor da conta; o modelo de mídia responde | `meta['automato_agents_text']` | `ocr` |
+| DOCX (Word) | Lido pelo nosso código (`Media::DocxText`), sem IA: parágrafos, tabulações, quebras e tabelas (uma linha por linha da tabela, células separadas por ` \| `). Ficam de fora cabeçalho, rodapé, comentários, códigos de campo e texto excluído (controle de alterações) | `meta['automato_agents_text']` | — |
+| XLSX (Excel) | Lido pelo nosso código (`Media::XlsxText`), sem IA: cada aba visível como `Planilha: <nome>`, uma linha por linha não vazia, células separadas por ` \| ` na sua coluna (até 30 colunas); textos, fórmulas (o último valor calculado), VERDADEIRO/FALSO, números e datas em dd/mm/aaaa | `meta['automato_agents_text']` | — |
 | TXT/CSV (`text/plain`, `text/csv`, `.txt`, `.csv`) | Lido direto, sem IA, até 20 mil caracteres | `meta['automato_agents_text']` | — |
 | Localização | Nome/endereço e coordenadas, sem IA | `meta['automato_agents_text']` | — |
 
 - **Converte uma vez:** com o texto já no `meta`, o anexo é reaproveitado sem IA (step com status `cached`). O `meta` é mesclado, sem apagar chaves existentes.
 - **Figurinha** (o WhatsApp manda como `image/webp`): uma frase do modelo de mídia sobre o que mostra e a reação que expressa (`kind` `vision`, ~US$ 0,00003); a regra da plataforma manda a Ana tratá-la como reação, sem dizer que não abriu.
-- **Não suportados** (ficam sem texto): vídeo, contato compartilhado, DOCX/XLSX (fatia 1.4b) e outros arquivos.
+- **DOCX/XLSX:** reconhecidos pelo content type ou, quando chegam como arquivo genérico (`application/zip`, `application/octet-stream`), pela extensão `.docx`/`.xlsx`. Um `.doc` renomeado mantém seu content type e continua sem suporte.
+  - **Como é lido:** o arquivo é um zip de XMLs, lido com o `rubyzip` e o leitor de XML em fluxo do Nokogiri (`Media::OfficePackage`), a partir do arquivo temporário do `blob.open`. Cada parte é descompactada e analisada aos poucos, nunca inteira na memória.
+  - **Limites contra arquivos montados para derrubar o serviço:**
+    - no máximo 1.000 entradas no zip;
+    - 10 MB descompactados por parte e 15 MB no arquivo todo (o que passa disso é ignorado). Isso também limita o tempo: no pior caso medido, um XML com milhões de nós vazios, ~0,6 s por MB;
+    - o limite de 1.000 entradas só é checado depois de ler o diretório do zip: um zip de 15 MB com dezenas de milhares de entradas usa ~160 MB e ~2 s antes de ser recusado (risco aceito, abaixo do limite de 1 GB do `chatwoot-agents`);
+    - até 50 abas, cada parte lida uma vez só (abas repetidas que apontam para a mesma parte não multiplicam o trabalho);
+    - cada texto compartilhado do XLSX e cada célula cortados no que ainda falta dos 20 mil caracteres;
+    - XML sem rede nem entidades externas.
+  - **Falha:** sem texto (documento vazio, planilha sem linhas) ou arquivo danificado → step `failed`.
+  - **Fica de fora:** caixas de texto aparecem uma vez (a cópia `mc:Fallback` do Word é ignorada); texto excluído ou movido (controle de alterações) também fica de fora.
+- **PDF continua com a IA:** a extração local (`pdf-reader`) ficou de fora. Ela descompacta os fluxos do PDF inteiros na memória, então um PDF malicioso de cliente poderia estourar a memória do `chatwoot-agents`. A leitura `native` do OpenRouter custa ~US$ 0,0004 por 39 páginas e lê PDF escaneado. A extração local volta a ser avaliada na base de conhecimento (fatia 1.5), onde os arquivos vêm da Automato.
+- **Não suportados** (ficam sem texto): vídeo, contato compartilhado, Word e Excel antigos (`.doc`, `.xls`) e outros arquivos.
 - **Texto para o agente:** o conteúdo da mensagem, depois cada anexo com um rótulo em pt-BR (`[Áudio do cliente, transcrito]`, `[Imagem enviada pelo cliente]`, `[PDF enviado pelo cliente]`, `[Arquivo de texto enviado pelo cliente]`, `[Localização enviada]`) e o texto num bloco `<conteudo_do_anexo>`, que as regras da plataforma (`Agents::Builder`) tratam como dado, nunca instrução. Um anexo sem texto (não suportado, grande demais, com falha ou além dos limites) entra como `[O cliente enviou um áudio que não consigo abrir]`, para o agente saber.
 - **Nada virou texto:** se nenhuma mensagem da rajada tem texto nem anexo convertido, o turno não chama o agente: responde com `unsupported_input_message` (Super Admin → *Mensagem para mensagens sem texto*), registra o step `unsupported_input` e **mantém a conversa com o agente**.
 - **Falha:** erro da IA ou do download num anexo → step `failed`, reportado ao `ChatwootExceptionTracker`; o turno segue com o resto.

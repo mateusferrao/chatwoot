@@ -232,6 +232,80 @@ RSpec.describe AutomatoAgents::Media::Converter do
     end
   end
 
+  describe 'office files' do
+    docx_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    xlsx_type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+    def zip(parts)
+      Zip::OutputStream.write_buffer do |stream|
+        parts.each do |name, content|
+          stream.put_next_entry(name)
+          stream.write(content)
+        end
+      end.string
+    end
+
+    def docx(*paragraphs)
+      body = paragraphs.map { |text| "<w:p><w:r><w:t>#{text}</w:t></w:r></w:p>" }.join
+      zip('word/document.xml' => %(<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>#{body}</w:body></w:document>))
+    end
+
+    def xlsx
+      main = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+      zip(
+        'xl/workbook.xml' => "<workbook #{main} xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" \
+                             '<sheets><sheet name="Preços" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        'xl/_rels/workbook.xml.rels' => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' \
+                                        '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+        'xl/worksheets/sheet1.xml' => "<worksheet #{main}><sheetData><row><c t=\"inlineStr\"><is><t>Limpeza</t></is></c>" \
+                                      '<c><v>180</v></c></row></sheetData></worksheet>'
+      )
+    end
+
+    it 'reads a DOCX without AI into the meta' do
+      file = attach(:file, content: docx('Orçamento', 'Limpeza de pele'), filename: 'orcamento.docx', content_type: docx_type)
+
+      expect(converter.convert(file)).to eq("Orçamento\nLimpeza de pele")
+
+      expect(file.reload.meta).to eq('automato_agents_text' => "Orçamento\nLimpeza de pele")
+      expect(completion_stub).not_to have_been_requested
+      expect(AutomatoAgents::UsageEntry.count).to eq(0)
+      expect(media_step).to have_attributes(name: 'file', cost_usd: nil)
+      expect(media_step.output).to eq('status' => 'converted', 'chars' => 25)
+    end
+
+    it 'reads an XLSX sent as a generic file by its extension' do
+      file = attach(:file, content: xlsx, filename: 'precos.xlsx', content_type: 'application/zip')
+
+      expect(converter.convert(file)).to eq("Planilha: Preços\nLimpeza | 180")
+      expect(completion_stub).not_to have_been_requested
+    end
+
+    it 'reads an XLSX by its content type, whatever its name' do
+      file = attach(:file, content: xlsx, filename: 'planilha', content_type: xlsx_type)
+
+      expect(converter.convert(file)).to eq("Planilha: Preços\nLimpeza | 180")
+    end
+
+    it 'does not open a legacy Word file renamed to .docx' do
+      expect(converter.convert(attach(:file, filename: 'contrato.docx', content_type: 'application/msword'))).to be_nil
+
+      expect(media_step.output).to eq('status' => 'unsupported')
+    end
+
+    it 'fails a DOCX without text and a damaged file, leaving them without text' do
+      allow(ChatwootExceptionTracker).to receive(:new).and_return(instance_double(ChatwootExceptionTracker, capture_exception: nil))
+      empty = attach(:file, content: docx, filename: 'vazio.docx', content_type: docx_type)
+      damaged = attach(:file, content: 'não é um zip', filename: 'quebrado.xlsx', content_type: xlsx_type)
+
+      expect(converter.convert(empty)).to be_nil
+      expect(converter.convert(damaged)).to be_nil
+
+      expect([empty.reload.meta, damaged.reload.meta]).to eq([{}, {}])
+      expect(run.steps.where(kind: 'media').map { |step| step.output['status'] }).to eq(%w[failed failed])
+    end
+  end
+
   describe 'location' do
     it 'writes the place and the coordinates without AI' do
       location = message.attachments.create!(account: account, file_type: :location, coordinates_lat: -23.55, coordinates_long: -46.63,
@@ -258,12 +332,13 @@ RSpec.describe AutomatoAgents::Media::Converter do
       expect(media_step.output).to eq('status' => 'too_large', 'reason' => 'over 1 MB')
     end
 
-    it 'does not open a video nor a document it cannot read' do
+    it 'does not open a video nor a legacy office file' do
       expect(converter.convert(attach(:video, filename: 'video.mp4', content_type: 'video/mp4'))).to be_nil
-      expect(converter.convert(attach(:file, filename: 'contrato.docx', content_type: 'application/msword'))).to be_nil
+      expect(converter.convert(attach(:file, filename: 'contrato.doc', content_type: 'application/msword'))).to be_nil
+      expect(converter.convert(attach(:file, filename: 'tabela.xls', content_type: 'application/vnd.ms-excel'))).to be_nil
 
       expect(completion_stub).not_to have_been_requested
-      expect(run.steps.where(kind: 'media').map { |step| step.output['status'] }).to eq(%w[unsupported unsupported])
+      expect(run.steps.where(kind: 'media').map { |step| step.output['status'] }).to eq(%w[unsupported unsupported unsupported])
     end
 
     it 'reports a failure of the AI and leaves the attachment without text' do
