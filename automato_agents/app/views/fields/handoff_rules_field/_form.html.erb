@@ -1,0 +1,49 @@
+<%# Classes used here must also appear in a file Tailwind scans (tailwind.config.js does not list automato_agents/). %>
+<% rules = field.rules %>
+<% name = "#{f.object_name}[handoff_rules]" %>
+<% id = "#{f.object_name}_handoff_rules" %>
+<%= render "field", f: f, field: field, wide: true do %>
+  <div class="space-y-3">
+    <% field.rule_names.each do |rule| %>
+      <fieldset class="space-y-2 rounded-lg border border-n-weak p-3">
+        <legend class="px-1 font-medium"><%= t("automato_agents.handoff.rules.#{rule}") %></legend>
+        <p class="text-label-small text-n-slate-11"><%= t("automato_agents.super_admin.handoff_rules.hints.#{rule}") %></p>
+        <%= render "check_tile", label: t("automato_agents.super_admin.handoff_rules.enabled") do %>
+          <%= hidden_field_tag "#{name}[#{rule}][enabled]", "0", id: nil %>
+          <%= check_box_tag "#{name}[#{rule}][enabled]", "1", rules.enabled?(rule), id: "#{id}_#{rule}_enabled", class: ui(:checkbox) %>
+        <% end %>
+        <div>
+          <%= label_tag "#{id}_#{rule}_message", t("automato_agents.super_admin.handoff_rules.message"), class: "text-label-small text-n-slate-11" %>
+          <%= text_area_tag "#{name}[#{rule}][message]", rules.message(rule), id: "#{id}_#{rule}_message", rows: 2,
+                            maxlength: AutomatoAgents::HandoffRules::MESSAGE_MAX_CHARS, class: ui(:input, "mt-1") %>
+        </div>
+        <% if field.destination?(rule) %>
+          <div>
+            <%= label_tag "#{id}_#{rule}_destination", t("automato_agents.super_admin.handoff_rules.destination"), class: "text-label-small text-n-slate-11" %>
+            <%= select_tag "#{name}[#{rule}][destination]",
+                           grouped_options_for_select(field.destination_options, field.destination_value(rule)),
+                           id: "#{id}_#{rule}_destination", class: ui(:select, "mt-1") %>
+          </div>
+        <% end %>
+        <% if rule == "unknown_answer" %>
+          <div>
+            <%= label_tag "#{id}_#{rule}_after", t("automato_agents.super_admin.handoff_rules.after"), class: "text-label-small text-n-slate-11" %>
+            <%= number_field_tag "#{name}[#{rule}][after]", rules.after, id: "#{id}_#{rule}_after",
+                                 min: AutomatoAgents::HandoffRules::AFTER_RANGE.min, max: AutomatoAgents::HandoffRules::AFTER_RANGE.max,
+                                 class: ui(:input, "mt-1") %>
+          </div>
+        <% end %>
+        <% if rule == "sensitive_topics" %>
+          <div>
+            <%= label_tag "#{id}_#{rule}_topics", t("automato_agents.super_admin.handoff_rules.topics"), class: "text-label-small text-n-slate-11" %>
+            <%= text_area_tag "#{name}[#{rule}][topics]", rules.topics.join("\n"), id: "#{id}_#{rule}_topics", rows: 3,
+                              class: ui(:input, "mt-1") %>
+          </div>
+        <% end %>
+      </fieldset>
+    <% end %>
+  </div>
+  <% unless field.account? %>
+    <p class="mt-2 text-label-small text-n-slate-11"><%= t("automato_agents.super_admin.handoff_rules.destination_hint") %></p>
+  <% end %>
+<% end %>

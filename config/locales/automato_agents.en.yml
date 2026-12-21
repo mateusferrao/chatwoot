@@ -63,6 +63,7 @@ en:
         greeting: 'Greeting (guide for the first answer)'
         max_response_chars: 'Response limit (characters)'
         model: 'Model (blank: the account default)'
+        handoff_rules: 'Human handoff'
         note: 'Note'
         author: 'Author'
         created_at: 'Saved at'
@@ -91,6 +92,13 @@ en:
               other_account: 'must belong to the same account as the team'
             active_version:
               other_team: 'must be a version of this team'
+        automato_agents/agent_version:
+          attributes:
+            handoff_rules:
+              message_blank: 'needs the message of "%{rule}" while the rule is on'
+              topics_blank: 'needs at least one topic in "%{rule}" while the rule is on'
+              team_destination_other_account: 'must send "%{rule}" to a team of the account of the version'
+              agent_destination_other_account: 'must send "%{rule}" to an agent of the account of the version'
         automato_agents/knowledge_source:
           attributes:
             team:
@@ -139,6 +147,13 @@ en:
       inbox_linked_to_another_bot: "The inbox '%{inbox}' is already linked to another bot. Remove that link before adding the inbox to an agent team."
     agent_versions:
       restored_note: 'Restored from version %{number}'
+    handoff:
+      default_human_request_message: "Sure! I'm passing you to a person on our team, who will continue the conversation here."
+      rules:
+        human_request: 'Request for a person'
+        unknown_answer: 'Unknown answer'
+        sensitive_topics: 'Sensitive topics'
+        outside_hours: 'Outside working hours'
     pdf_engines:
       native: 'Built-in model reader (cheapest)'
       mistral-ocr: 'Mistral OCR (US$ 2 per 1,000 pages)'
@@ -161,6 +176,29 @@ en:
         restore: 'Restore this version'
         restore_confirm: 'Create a new version with the content of this one and activate it?'
         restored: 'Version %{number} restored as version %{new_number}.'
+        restore_failed: 'This version cannot be restored as it is: %{errors}. Configure a new version instead.'
+      handoff_rules:
+        enabled: 'On'
+        rule_off: 'Off'
+        message: 'Message to the customer'
+        destination: 'Destination'
+        no_destination: 'No destination (general queue)'
+        teams: 'Teams'
+        agents: 'Agents'
+        after: 'Hand off on this unknown answer of the conversation (1 to 5)'
+        after_short:
+          one: 'on the first unknown answer'
+          other: 'on unknown answer number %{count}'
+        topics: 'Topics (one per line, up to 20)'
+        topics_short: 'Topics'
+        destination_hint: 'Open this form from the team page (Configure agent) to pick the teams and agents of its account.'
+        removed_team: 'Team removed (#%{id})'
+        removed_agent: 'Agent removed (#%{id})'
+        hints:
+          human_request: 'The customer asks to talk to a person.'
+          unknown_answer: 'The agent does not have the information to answer.'
+          sensitive_topics: 'The customer talks about one of these topics.'
+          outside_hours: 'Replaces the message of any handoff while the inbox is out of its working hours (the destination stays the one of the rule). Without working hours set on the inbox, it never applies.'
       active_version:
         none: 'Default agent (no saved version)'
         version: 'Version %{number}: %{name}'

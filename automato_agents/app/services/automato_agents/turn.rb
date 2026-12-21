@@ -4,6 +4,8 @@
 # and Steps) and the LLM usage. Attachments (audio, image, PDF, text files, location) are turned
 # into text first by the media port (AutomatoAgents::Media::TurnInput), within per-turn limits;
 # the customer's own words in them are what the team knowledge base is searched with.
+# The agent answers with its message and whether the conversation goes to a person
+# (AutomatoAgents::Agents::Reply), by the handoff rules of the version (AutomatoAgents::Handoff).
 # The account monthly budget is checked before calling the AI. On
 # any failure the customer gets the account fallback message and the conversation goes to
 # humans, so it never stays pending on the bot.
@@ -136,7 +138,8 @@ class AutomatoAgents::Turn
     raise BlankTextError, 'the agent returned no text' if result.output.blank?
 
     ensure_still_served!
-    record_reply(send_text(result.output))
+    # the agent text, or the message of the handoff it chose
+    turn_context.handoff.deliver(result.output) { |text| record_reply(send_text(text)) }
     finish_run('succeeded')
   end
 

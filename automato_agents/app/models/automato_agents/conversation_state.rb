@@ -6,6 +6,7 @@
 #  paused_at                     :datetime
 #  status                        :string           default("active"), not null
 #  summary                       :text
+#  unknown_answers_count         :integer          default(0), not null
 #  created_at                    :datetime         not null
 #  updated_at                    :datetime         not null
 #  account_id                    :bigint           not null
@@ -23,7 +24,9 @@
 # Whether the agent may answer a conversation. A public human reply pauses it there until
 # someone returns the conversation to the agent (Conversations::ResumeService) or it is
 # resolved. Conversations without a state are active. It also keeps the summary of the messages
-# older than the history a turn sends whole, up to summarized_through_message_id.
+# older than the history a turn sends whole, up to summarized_through_message_id, and how many
+# times the agent did not know the answer since the conversation last came to it (the
+# unknown_answer handoff rule, AutomatoAgents::Handoff).
 class AutomatoAgents::ConversationState < ApplicationRecord
   STATUSES = %w[active paused].freeze
 
@@ -57,7 +60,8 @@ class AutomatoAgents::ConversationState < ApplicationRecord
     update!(status: 'paused', paused_at: Time.current, paused_by: user)
   end
 
+  # The conversation comes back to the agent (returned to it, or resolved): the agent starts over.
   def activate!
-    update!(status: 'active', paused_at: nil, paused_by: nil)
+    update!(status: 'active', paused_at: nil, paused_by: nil, unknown_answers_count: 0)
   end
 end

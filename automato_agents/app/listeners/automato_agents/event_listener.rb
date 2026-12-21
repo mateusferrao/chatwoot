@@ -17,11 +17,12 @@ class AutomatoAgents::EventListener < BaseListener
     hand_back_to_humans(message)
   end
 
-  # Resolving ends the pause, so the agent answers the conversation when it is reopened.
+  # Resolving ends the pause, so the agent answers the conversation when it is reopened, and
+  # starts the count of unknown answers over (the unknown_answer handoff rule).
   def conversation_resolved(event)
     conversation = event.data[:conversation]
 
-    AutomatoAgents::ConversationState.paused.find_by(conversation_id: conversation.id)&.activate!
+    AutomatoAgents::ConversationState.find_by(conversation_id: conversation.id)&.activate!
   rescue StandardError => e
     report_failure(e, conversation)
   end

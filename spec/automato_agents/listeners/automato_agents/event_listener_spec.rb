@@ -331,6 +331,14 @@ RSpec.describe AutomatoAgents::EventListener do
       expect_turn_scheduled
     end
 
+    it 'starts the count of unknown answers over when a conversation the agent was serving is resolved' do
+      AutomatoAgents::ConversationState.for(conversation).update!(unknown_answers_count: 2)
+
+      perform_enqueued_jobs(only: EventDispatcherJob) { conversation.reload.resolved! }
+
+      expect(conversation_state).to have_attributes(status: 'active', unknown_answers_count: 0)
+    end
+
     it 'hands off instead of taking over a paused conversation reopened before its resolution was processed' do
       human_reply
       conversation.reload.resolved!
@@ -379,7 +387,7 @@ RSpec.describe AutomatoAgents::EventListener do
     end
 
     it 'reports an error of the resolution handler without failing the event dispatcher job' do
-      allow(AutomatoAgents::ConversationState).to receive(:paused).and_raise(ActiveRecord::StatementInvalid, 'boom')
+      allow(AutomatoAgents::ConversationState).to receive(:find_by).and_raise(ActiveRecord::StatementInvalid, 'boom')
 
       expect do
         EventDispatcherJob.perform_now(Events::Types::CONVERSATION_RESOLVED, Time.zone.now, conversation: conversation)

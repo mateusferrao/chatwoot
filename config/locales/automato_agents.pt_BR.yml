@@ -63,6 +63,7 @@ pt_BR:
         greeting: 'Saudação (guia para a primeira resposta)'
         max_response_chars: 'Limite da resposta (caracteres)'
         model: 'Modelo (em branco: o padrão da conta)'
+        handoff_rules: 'Passagem para humano'
         note: 'Nota'
         author: 'Autor'
         created_at: 'Salva em'
@@ -91,6 +92,13 @@ pt_BR:
               other_account: 'precisam ser da mesma conta da equipe'
             active_version:
               other_team: 'precisa ser uma versão desta equipe'
+        automato_agents/agent_version:
+          attributes:
+            handoff_rules:
+              message_blank: 'precisa da mensagem de "%{rule}" quando a regra está ligada'
+              topics_blank: 'precisa de pelo menos um tema em "%{rule}" quando a regra está ligada'
+              team_destination_other_account: 'precisa mandar "%{rule}" para um time da conta da versão'
+              agent_destination_other_account: 'precisa mandar "%{rule}" para um agente da conta da versão'
         automato_agents/knowledge_source:
           attributes:
             team:
@@ -139,6 +147,13 @@ pt_BR:
       inbox_linked_to_another_bot: "A caixa de entrada '%{inbox}' já está ligada a outro bot. Remova esse vínculo antes de adicioná-la a uma equipe de agentes."
     agent_versions:
       restored_note: 'Restaurada da versão %{number}'
+    handoff:
+      default_human_request_message: 'Certo! Vou te passar para uma pessoa da nossa equipe, que vai continuar o seu atendimento por aqui.'
+      rules:
+        human_request: 'Pedido de humano'
+        unknown_answer: 'Não sabe a resposta'
+        sensitive_topics: 'Temas sensíveis'
+        outside_hours: 'Fora do horário de atendimento'
     pdf_engines:
       native: 'Leitor do próprio modelo (mais barato)'
       mistral-ocr: 'OCR da Mistral (US$ 2 por mil páginas)'
@@ -161,6 +176,29 @@ pt_BR:
         restore: 'Restaurar esta versão'
         restore_confirm: 'Criar uma versão nova com o conteúdo desta e ativá-la?'
         restored: 'Versão %{number} restaurada como versão %{new_number}.'
+        restore_failed: 'Esta versão não pode ser restaurada como está: %{errors}. Configure uma versão nova.'
+      handoff_rules:
+        enabled: 'Ligada'
+        rule_off: 'Desligada'
+        message: 'Mensagem para o cliente'
+        destination: 'Destino'
+        no_destination: 'Sem destino (fila geral)'
+        teams: 'Times'
+        agents: 'Agentes'
+        after: 'Passa na vez que o agente não souber na conversa (1 a 5)'
+        after_short:
+          one: 'na primeira vez que não souber'
+          other: 'na %{count}ª vez que não souber'
+        topics: 'Temas (um por linha, até 20)'
+        topics_short: 'Temas'
+        destination_hint: 'Abra este formulário pela página da equipe (Configurar agente) para escolher os times e agentes da conta.'
+        removed_team: 'Time removido (#%{id})'
+        removed_agent: 'Agente removido (#%{id})'
+        hints:
+          human_request: 'O cliente pede para falar com uma pessoa.'
+          unknown_answer: 'O agente não tem a informação para responder.'
+          sensitive_topics: 'O cliente fala de um destes temas.'
+          outside_hours: 'Troca a mensagem de qualquer passagem enquanto a caixa de entrada está fora do horário de atendimento (o destino continua o da regra). Sem horário configurado na caixa, nunca vale.'
       active_version:
         none: 'Agente padrão (nenhuma versão salva)'
         version: 'Versão %{number}: %{name}'
