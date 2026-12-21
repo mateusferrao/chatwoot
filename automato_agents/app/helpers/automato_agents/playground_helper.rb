@@ -15,6 +15,17 @@ module AutomatoAgents::PlaygroundHelper
     run.steps.select { |step| step.kind == 'knowledge_search' }.flat_map { |step| step.output['chunks'] }
   end
 
+  # A chunk as the playground shows it: its source, its position and its cosine similarity to the
+  # customer text (the fused score only ranks the chunks of one search); chunks found only by
+  # their words have no similarity.
+  def playground_chunk_label(chunk)
+    scope = 'automato_agents.super_admin.playground_sessions'
+    attributes = { title: chunk['source_title'], position: chunk['position'] }
+    return t("#{scope}.chunk_by_words", **attributes) if chunk['similarity'].nil?
+
+    t("#{scope}.chunk", **attributes, similarity: chunk['similarity'].to_f.round(2))
+  end
+
   def playground_models(run)
     run.steps.select { |step| step.kind == 'llm_call' }.map(&:name).uniq
   end

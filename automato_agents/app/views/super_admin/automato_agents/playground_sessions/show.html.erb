@@ -74,7 +74,7 @@
                 <% if chunks.empty? %>
                   <%= t("#{scope}.no_chunks") %>
                 <% else %>
-                  <%= safe_join(chunks.map { |chunk| t("#{scope}.chunk", title: chunk["source_title"], score: chunk["score"].to_f.round(4)) }, "; ") %>
+                  <%= safe_join(chunks.map { |chunk| playground_chunk_label(chunk) }, "; ") %>
                 <% end %>
               </div>
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
