@@ -852,6 +852,8 @@ Rails.application.routes.draw do
         resources :knowledge_sources do
           post :reprocess, on: :member
         end
+        # the trail of the agent turns, read-only
+        resources :runs, only: [:index, :show]
       end
       resources :platform_banners
       resource :instance_status, only: [:show]

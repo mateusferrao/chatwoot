@@ -1,0 +1,109 @@
+require 'rails_helper'
+
+RSpec.describe 'Super Admin automato agents runs', type: :request do
+  let(:account) { create(:account, name: 'Clínica Sorriso') }
+  let(:team) { create(:automato_agents_team, account: account, name: 'Atendimento') }
+  let(:conversation) { create(:conversation, account: account) }
+
+  def create_run(**attributes)
+    AutomatoAgents::Run.create!(account: account, team: team, conversation: conversation, status: 'succeeded', **attributes)
+  end
+
+  def listed_ids
+    response.body.scan(%r{/super_admin/automato_agents/runs/(\d+)}).flatten.uniq.map(&:to_i)
+  end
+
+  context 'when it is not an authenticated super admin' do
+    it 'redirects the list and the run page' do
+      run = create_run
+
+      get '/super_admin/automato_agents/runs'
+      expect(response).to have_http_status(:redirect)
+
+      sign_in(create(:user, account: account, role: :administrator), scope: :user)
+      get "/super_admin/automato_agents/runs/#{run.id}"
+      expect(response).to have_http_status(:redirect)
+    end
+  end
+
+  context 'when it is an authenticated super admin' do
+    before do
+      sign_in(create(:super_admin), scope: :super_admin)
+    end
+
+    it 'lists the runs newest first, without new nor edit actions' do
+      older = create_run
+      newer = create_run(status: 'failed')
+
+      get '/super_admin/automato_agents/runs'
+
+      expect(response).to have_http_status(:success)
+      expect(listed_ids).to eq([newer.id, older.id])
+      expect(response.body).to include('Clínica Sorriso', 'Atendimento', "##{conversation.display_id}", 'Failed')
+      expect(response.body).not_to include('/super_admin/automato_agents/runs/new', "/runs/#{older.id}/edit")
+    end
+
+    it 'filters by account, team, conversation and status' do
+      run = create_run(status: 'failed')
+      create_run(status: 'succeeded')
+      other_account_run = AutomatoAgents::Run.create!(
+        account: create(:account), team: create(:automato_agents_team), conversation: create(:conversation), status: 'failed'
+      )
+
+      get '/super_admin/automato_agents/runs', params: { account_id: account.id, status: 'failed' }
+      expect(listed_ids).to eq([run.id])
+
+      get '/super_admin/automato_agents/runs', params: { team_id: other_account_run.team_id }
+      expect(listed_ids).to eq([other_account_run.id])
+
+      get '/super_admin/automato_agents/runs', params: { conversation_id: conversation.id, status: 'failed' }
+      expect(listed_ids).to eq([run.id])
+    end
+
+    it 'filters by period in days of the Sao Paulo time zone, both ends inclusive' do
+      # 23:30 of Dec 19 in Sao Paulo
+      late_evening = create_run(created_at: Time.utc(2026, 12, 20, 2, 30))
+      next_day = create_run(created_at: Time.utc(2026, 12, 20, 15, 0))
+
+      get '/super_admin/automato_agents/runs', params: { from: '2026-12-20' }
+      expect(listed_ids).to eq([next_day.id])
+
+      get '/super_admin/automato_agents/runs', params: { to: '2026-12-19' }
+      expect(listed_ids).to eq([late_evening.id])
+
+      get '/super_admin/automato_agents/runs', params: { from: '2026-12-19', to: '2026-12-20' }
+      expect(listed_ids).to eq([next_day.id, late_evening.id])
+    end
+
+    it 'rejects an unknown status or a malformed day' do
+      get '/super_admin/automato_agents/runs', params: { status: 'paused' }
+      expect(response).to have_http_status(:unprocessable_entity)
+
+      get '/super_admin/automato_agents/runs', params: { from: '20/12/2026' }
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it 'shows a run with its steps in order, what each one received and returned, and the error' do
+      run = create_run(status: 'failed', started_at: Time.utc(2026, 12, 21, 12, 0, 0), finished_at: Time.utc(2026, 12, 21, 12, 0, 2),
+                       cost_usd: 0.000321, error_class: 'RubyLLM::RateLimitError', error_message: 'Too many requests')
+      run.add_step!(kind: 'knowledge_search', input: { query: 'Vocês abrem sábado?' }, output: { chunks: [{ score: 0.71 }] },
+                    duration_ms: 120)
+      run.add_step!(kind: 'llm_call', name: 'google/gemini-3.1-flash-lite', cost_usd: 0.000321, duration_ms: 1_800)
+
+      get "/super_admin/automato_agents/runs/#{run.id}"
+
+      expect(response).to have_http_status(:success)
+      body = response.body
+      expect(body).to include('Turn #', 'Knowledge search', 'Model call', 'google/gemini-3.1-flash-lite', '120 ms',
+                              'Vocês abrem sábado?', '0.71', 'RubyLLM::RateLimitError', 'Too many requests', '2000')
+      expect(body.index('Knowledge search')).to be < body.index('Model call')
+      expect(body).to include("app/accounts/#{account.id}/conversations/#{conversation.display_id}")
+    end
+
+    it 'links the team page to the runs of the team' do
+      get "/super_admin/automato_agents/teams/#{team.id}"
+
+      expect(response.body).to include("/super_admin/automato_agents/runs?team_id=#{team.id}")
+    end
+  end
+end
