@@ -329,8 +329,58 @@ RSpec.describe AutomatoAgents::Turn do
       expect(step.output['embedding_error']).to start_with('RubyLLM::')
     end
 
-    it 'neither searches nor pays an embedding when the team has no ready source' do
-      source.update!(status: 'failed')
+    # Answers the media conversions (requests with a content array) with text, the others with the agent reply.
+    def stub_media_text(text)
+      body = response_body.deep_merge(choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: text } }])
+      stub_request(:post, completions_url).with { |request| JSON.parse(request.body)['messages'].last['content'].is_a?(Array) }
+                                          .to_return(status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    def deliver_attachment(file_type, filename, content_type)
+      perform_enqueued_jobs(only: EventDispatcherJob) do
+        message = create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :incoming, content: nil)
+        message.attachments.create!(account: account, file_type: file_type,
+                                    file: { io: StringIO.new('bytes'), filename: filename, content_type: content_type })
+      end
+    end
+
+    def last_search_step
+      AutomatoAgents::Run.order(:id).last.steps.find_by!(kind: 'knowledge_search')
+    end
+
+    it 'searches an audio with the customer words only, after the previous message when they are short' do
+      stub_query_embedding
+      AutomatoAgents::KnowledgeChunk.create!(account: account, team: team, knowledge_source: source, position: 1,
+                                             content: 'O cliente recebe o acesso por e-mail.', embedding: [0.0, 1.0] + Array.new(1534, 0.0),
+                                             embedding_model: 'openai/text-embedding-3-small')
+
+      deliver('Quero saber do plano anual')
+      run_scheduled_turns
+      stub_media_text('e quanto custa?')
+      deliver_attachment(:audio, 'voz.ogg', 'audio/ogg')
+      run_scheduled_turns
+
+      expect(embedding_inputs.last).to eq(['Quero saber do plano anual e quanto custa?'])
+      expect(last_search_step.input['query']).to eq('Quero saber do plano anual e quanto custa?')
+      expect(last_search_step.output['chunks'].pluck('chunk_id')).to eq([chunk.id])
+    end
+
+    it 'searches a sticker-only turn with the previous customer message, not with the sticker description' do
+      stub_query_embedding
+
+      deliver('Quero saber do plano anual')
+      run_scheduled_turns
+      stub_media_text('Figurinha de um gato fazendo joinha para o cliente')
+      deliver_attachment(:image, 'figurinha.webp', 'image/webp')
+      run_scheduled_turns
+
+      expect(a_request(:post, embeddings_url).with(body: hash_including('input' => ['Quero saber do plano anual']))).to have_been_made.twice
+      expect(AutomatoAgents::Run.order(:id).last.steps.map(&:kind)).to eq(%w[media knowledge_search llm_call message_sent])
+      expect(last_search_step.input['query']).to eq('Quero saber do plano anual')
+    end
+
+    it 'neither searches nor pays an embedding when the team has no chunks' do
+      chunk.destroy!
 
       deliver('Quanto custa o plano anual?')
       run_scheduled_turns

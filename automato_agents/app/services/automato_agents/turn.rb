@@ -3,7 +3,7 @@
 # the conversation history and summary (AutomatoAgents::TurnContext), and records the trace (Run
 # and Steps) and the LLM usage. Attachments (audio, image, PDF, text files, location) are turned
 # into text first by the media port (AutomatoAgents::Media::TurnInput), within per-turn limits;
-# the resulting text is also what the team knowledge base is searched with.
+# the customer's own words in them are what the team knowledge base is searched with.
 # The account monthly budget is checked before calling the AI. On
 # any failure the customer gets the account fallback message and the conversation goes to
 # humans, so it never stays pending on the bot.
@@ -70,8 +70,8 @@ class AutomatoAgents::Turn
     policy = exceeded_budget_policy
     return hand_off_over_budget if policy == 'handoff'
 
-    input = customer_text(messages)
-    return reply_to_unsupported_input if input.blank?
+    input = customer_input(messages)
+    return reply_to_unsupported_input if input.text.blank?
 
     answer(messages, input, use_cheaper_model: policy == 'cheaper_model')
   rescue StandardError => e
@@ -122,15 +122,16 @@ class AutomatoAgents::Turn
     finish_run('succeeded')
   end
 
+  # input: the Media::TurnInput::Input of the messages.
   def answer(messages, input, use_cheaper_model:)
     # resolved before any request, so a missing key raises here
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     turn_context = AutomatoAgents::TurnContext.new(run: @run, setting: @setting, llm_context: llm_context, messages: messages)
-    agent = turn_context.agent(input: input, use_cheaper_model: use_cheaper_model)
+    agent = turn_context.agent(search_text: input.words, use_cheaper_model: use_cheaper_model)
     llm_calls = []
     agent_started_at = Time.current
-    result = run_agent(llm_context, agent, input, turn_context.history_entries, llm_calls)
-    record_llm_calls(input, llm_calls, agent_started_at)
+    result = run_agent(llm_context, agent, input.text, turn_context.history_entries, llm_calls)
+    record_llm_calls(input.text, llm_calls, agent_started_at)
     raise result.error if result.error
     raise BlankTextError, 'the agent returned no text' if result.output.blank?
 
@@ -148,8 +149,8 @@ class AutomatoAgents::Turn
     message.content.blank? && message.attachments.empty?
   end
 
-  def customer_text(messages)
-    AutomatoAgents::Media::TurnInput.new(run: @run, setting: @setting).text(messages)
+  def customer_input(messages)
+    AutomatoAgents::Media::TurnInput.new(run: @run, setting: @setting).read(messages)
   end
 
   # The callback only collects in memory: ai-agents swallows callback exceptions, so the usage

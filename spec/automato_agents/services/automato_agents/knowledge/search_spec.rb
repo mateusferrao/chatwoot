@@ -113,16 +113,42 @@ RSpec.describe AutomatoAgents::Knowledge::Search do
     end
   end
 
-  describe 'a team without ready sources' do
-    it 'neither searches nor pays an embedding' do
-      pending_source = ready_source(team, 'Na fila', status: 'pending')
-      chunk('Trecho antigo', embedding: vector(1.0, 0.0), of: pending_source)
-      ready_source(create(:automato_agents_team, account: account), 'Outra equipe')
+  describe 'when it searches' do
+    it 'neither searches nor pays an embedding for a team without chunks, even with sources' do
+      ready_source(team, 'Na fila', status: 'pending')
+      ready_source(team, 'Pronta sem trechos')
+      chunk('Trecho de outra equipe', embedding: vector(1.0, 0.0), of: ready_source(create(:automato_agents_team, account: account), 'Outra'))
 
       expect(find('trecho')).to eq([])
       expect(a_request(:post, embeddings_url)).not_to have_been_made
       expect(run.steps).to be_empty
       expect(AutomatoAgents::UsageEntry.count).to eq(0)
+    end
+
+    it 'keeps searching the chunks of a source being reprocessed' do
+      kept = chunk('Trecho antigo', embedding: vector(1.0, 0.0))
+      source.reprocess!
+
+      expect(source.reload.status).to eq('pending')
+      expect(find('horários')).to eq([kept])
+
+      source.update!(status: 'processing')
+      expect(find('horários')).to eq([kept])
+    end
+
+    it 'searches the old chunks of a source whose reprocessing failed' do
+      kept = chunk('O reembolso sai em até 7 dias úteis.')
+      source.update!(status: 'failed', error_message: 'RubyLLM::ServerError: down')
+
+      expect(find('reembolso')).to eq([kept])
+    end
+
+    it 'does not search a turn without words (a sticker) and without a previous message' do
+      chunk('Trecho', embedding: vector(1.0, 0.0))
+
+      expect(find(' ', previous_text: nil)).to eq([])
+      expect(a_request(:post, embeddings_url)).not_to have_been_made
+      expect(run.steps).to be_empty
     end
   end
 
@@ -142,9 +168,19 @@ RSpec.describe AutomatoAgents::Knowledge::Search do
 
       find(question, previous_text: 'Oi')
       find('quanto custa?', previous_text: "#{'a' * 3_000} plano anual")
-      find('x' * 3_000)
+      find("#{'texto colado ' * 300}Qual o prazo do reembolso?")
 
-      expect(embedding_inputs).to eq([[question], ["#{'a' * 1_974} plano anual quanto custa?"], ['x' * 2_000]])
+      expect(embedding_inputs).to eq(
+        [[question], ["#{'a' * 1_974} plano anual quanto custa?"], ["#{('texto colado ' * 300).last(1_974)}Qual o prazo do reembolso?"]]
+      )
+    end
+
+    it 'searches a sticker-only turn (no words) with the previous customer message' do
+      chunk('Plano anual: R$ 1.200.')
+
+      find('', previous_text: 'Quero saber do plano anual')
+
+      expect(embedding_inputs).to eq([['Quero saber do plano anual']])
     end
   end
 
@@ -199,6 +235,30 @@ RSpec.describe AutomatoAgents::Knowledge::Search do
 
       expect(find('reembolso')).to eq([found])
       expect(search_step.output['embedding_error']).to start_with('Faraday::')
+    end
+
+    it 'falls back on any failure of the provider call, such as a 200 with an error body' do
+      stub_request(:post, embeddings_url).to_return(
+        status: 200, headers: { 'Content-Type' => 'application/json' }, body: { error: { code: 502, message: 'upstream' } }.to_json
+      )
+      found = chunk('O reembolso sai em até 7 dias úteis.')
+
+      expect(find('reembolso')).to eq([found])
+      expect(search_step).to have_attributes(name: 'full_text')
+      expect(search_step.output['embedding_error']).to be_present
+    end
+
+    it 'falls back on vectors of the wrong size, after recording the paid call' do
+      stub_request(:post, embeddings_url).to_return(
+        status: 200, headers: { 'Content-Type' => 'application/json' },
+        body: { object: 'list', model: model, data: [{ object: 'embedding', index: 0, embedding: [1.0, 0.0] }],
+                usage: { prompt_tokens: 9, total_tokens: 9, cost: 0.00000018 } }.to_json
+      )
+      found = chunk('O reembolso sai em até 7 dias úteis.')
+
+      expect(find('reembolso')).to eq([found])
+      expect(search_step.output['embedding_error']).to start_with('AutomatoAgents::Knowledge::Embedder::UnexpectedResponseError')
+      expect(search_step.cost_usd).to eq(BigDecimal('0.00000018'))
     end
 
     it 'lets a database failure reach the turn' do

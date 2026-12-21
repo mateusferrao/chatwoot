@@ -148,11 +148,20 @@ RSpec.describe AutomatoAgents::Knowledge::Extractor do
       expect(text).to end_with('por causa do prazo de 7 dias.')
     end
 
-    it 'keeps lines that are not page markers: dates, a fraction in a sentence and a count larger than the total' do
-      text_with_numbers = "Atendimento 24/7 pelo WhatsApp.\n22/09\n3/7 das turmas lotaram\n\n1/7"
-      stub_completion([{ type: 'file', file: { name: 'manual.pdf', content: [{ type: 'text', text: text_with_numbers }] } }])
+    def ocr_returns(text)
+      stub_completion([{ type: 'file', file: { name: 'manual.pdf', content: [{ type: 'text', text: text }] } }])
+    end
 
-      expect(extract(source)).to eq("Atendimento 24/7 pelo WhatsApp.\n22/09\n3/7 das turmas lotaram")
+    it 'keeps lines that are not part of a page sequence: a lone date or dose, a fraction in a sentence' do
+      ocr_returns("Atendimento 24/7 pelo WhatsApp.\n22/09\n09/12\nDose:\n1/2\n3/7 das turmas lotaram\n\n1/7")
+
+      expect(extract(source)).to eq("Atendimento 24/7 pelo WhatsApp.\n22/09\n09/12\nDose:\n1/2\n3/7 das turmas lotaram\n\n1/7")
+    end
+
+    it 'drops a page sequence, also with Windows line breaks, keeping a lone line with another total' do
+      ocr_returns("Preços\r\n\r\n1/7\r\nPrazos\r\n2 / 7\r\nAula 1/2\r\n1/2\r\n\r\n4/7\r\nFim")
+
+      expect(extract(source)).to eq("Preços\n\nPrazos\nAula 1/2\n1/2\n\nFim")
     end
 
     it 'fails a PDF without annotation, after recording the paid call' do

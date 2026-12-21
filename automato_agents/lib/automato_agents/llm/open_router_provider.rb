@@ -21,10 +21,12 @@ class AutomatoAgents::Llm::OpenRouterProvider
   #   plus reading the files from storage (local disk in production; on S3 the aws-sdk read
   #   timeout adds up to 60 s for the one file being read).
   # - The knowledge search embeds the customer text first (#query_embedding_context,
-  #   AutomatoAgents::Knowledge::Search): no retry, (10 + 10) = 20 s; on a failure the search
-  #   falls back to full text and the turn goes on.
-  # Together, ~270 s in the very worst case (~330 s with a stalled S3 read), under the lock. Caveat: the read timeout restarts
-  # on every chunk read, so a server that keeps trickling bytes can outlast it.
+  #   AutomatoAgents::Knowledge::Search): no retry, (5 + 5) = 10 s; on a failure the search falls
+  #   back to full text and the turn goes on. Its two queries take well under a second (~0.4 s
+  #   measured for a team of 2,000 chunks that almost all match).
+  # Together, ~261 s in the very worst case, ~39 s under the lock. Caveats: on S3 (not production,
+  # which keeps files on local disk) a stalled read adds up to 60 s and passes the lock; and the
+  # read timeout restarts on every chunk read, so a server that keeps trickling bytes can outlast it.
   REQUEST_TIMEOUT = 20
   MAX_RETRIES = 1
   RETRY_MAX_INTERVAL = 5
@@ -40,7 +42,7 @@ class AutomatoAgents::Llm::OpenRouterProvider
   EMBEDDING_REQUEST_TIMEOUT = 60
   # The embedding of the customer text, inside a turn: one short text answers in well under a
   # second, and a failure only drops the vector half of the search.
-  QUERY_EMBEDDING_REQUEST_TIMEOUT = 10
+  QUERY_EMBEDDING_REQUEST_TIMEOUT = 5
 
   def initialize(account:)
     @account = account

@@ -13,9 +13,11 @@ class AutomatoAgents::TurnContext
     @messages = messages
   end
 
-  # input: the customer text the agent answers, which the knowledge base is searched with.
-  def agent(input:, use_cheaper_model:)
-    knowledge = AutomatoAgents::Knowledge::Search.new(run: @run, setting: @setting).chunks_for(input, previous_text: previous_customer_text)
+  # search_text: the customer's own words in the messages it answers (Media::TurnInput::Input#words),
+  # which the knowledge base is searched with.
+  def agent(search_text:, use_cheaper_model:)
+    knowledge = AutomatoAgents::Knowledge::Search.new(run: @run, setting: @setting)
+                                                 .chunks_for(search_text, previous_text: history.last_customer_words)
     summary = AutomatoAgents::Conversations::Summarizer.new(run: @run, llm_context: @llm_context, model: @setting.cheaper_model)
                                                        .summarize(conversation_state, history)
     AutomatoAgents::Agents::Builder.for(run: @run, setting: @setting)
@@ -36,11 +38,6 @@ class AutomatoAgents::TurnContext
       limit: @setting.history_messages_limit - @messages.size,
       summarized_through: conversation_state.summarized_through_message_id
     )
-  end
-
-  # The last customer message of the history, the context of a short question.
-  def previous_customer_text
-    history_entries.reverse.find { |entry| entry[:role] == :user }&.dig(:content)
   end
 
   def conversation_state

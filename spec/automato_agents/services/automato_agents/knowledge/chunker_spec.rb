@@ -118,6 +118,37 @@ RSpec.describe AutomatoAgents::Knowledge::Chunker do
       expect(with_rows.flat_map { |chunk| chunk.lines(chomp: true) & table_rows }.uniq).to eq(table_rows)
     end
 
+    describe 'a table cut by a page break' do
+      let(:table_header) { "| Serviço | Detalhe | Preço |\n| --- | --- | --- |" }
+
+      def rows(from, count)
+        Array.new(count) { |index| "| Serviço #{from + index} | #{'detalhe ' * 6}| R$ #{100 + index} |" }
+      end
+
+      it 'repeats the header in the chunks of the part after the break' do
+        before_break = rows(0, 12)
+        after_break = rows(12, 12)
+
+        result = chunks("Tabela:\n\n#{table_header}\n#{before_break.join("\n")}\n\n#{after_break.join("\n")}\n\nFim.")
+
+        with_later_rows = result.select { |chunk| after_break.any? { |row| chunk.include?(row) } }
+        expect(with_later_rows).not_to be_empty
+        expect(with_later_rows).to all(include("#{table_header}\n"))
+        expect(result).to all(satisfy { |chunk| chunk.length <= described_class::MAX_CHARS })
+        expect(result.flat_map { |chunk| chunk.lines(chomp: true) & (before_break + after_break) }.uniq).to eq(before_break + after_break)
+      end
+
+      it 'does not take as a continuation rows with other columns, nor a new table with its own header' do
+        other_columns = Array.new(12) { |index| "| Item #{index} | #{'nota ' * 10}|" }
+        new_table = "| Dia | Abre | Fecha |\n| --- | --- | --- |\n#{Array.new(12) { |index| "| Dia #{index} | #{'9h ' * 10}| 18h |" }.join("\n")}"
+
+        result = chunks("#{table_header}\n#{rows(0, 12).join("\n")}\n\n#{other_columns.join("\n")}\n\n#{new_table}")
+
+        expect(result.select { |chunk| chunk.include?('| Item ') }).to all(satisfy { |chunk| chunk.exclude?('| Serviço | Detalhe') })
+        expect(result.select { |chunk| chunk.include?('| Dia 1') }).to all(satisfy { |chunk| chunk.exclude?('| Serviço | Detalhe') })
+      end
+    end
+
     it 'does not repeat a header for lines that only look like a table, without a separator line' do
       lines = Array.new(30) { |index| "| item #{index} | #{'texto ' * 10}|" }
 

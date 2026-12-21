@@ -1,6 +1,7 @@
 # The text of a customer message as the agent reads it: its content, then each attachment as a
 # label followed by its converted text in a delimited data block, or a note when the attachment
-# has no text (not supported, too large, failed or beyond the turn limits).
+# has no text (not supported, too large, failed or beyond the turn limits). #words gives only the
+# customer's own words, for the knowledge base search.
 class AutomatoAgents::Media::MessageText
   TAG = 'conteudo_do_anexo'.freeze
   # The text comes from the customer's file: its angle brackets are swapped for look-alikes, so
@@ -30,6 +31,14 @@ class AutomatoAgents::Media::MessageText
 
   def to_s
     [@message.content.presence, *attachments.map { |attachment| attachment_part(attachment) }].compact.join("\n")
+  end
+
+  # The content and the text of each attachment, without labels, data tags or notes. A sticker is
+  # left out: it is a reaction, and its text describes a picture, not what the customer asks.
+  def words
+    texts = attachments.reject { |attachment| AutomatoAgents::Media::Kind.of(attachment) == :sticker }
+                       .map { |attachment| @attachment_texts[attachment.id] }
+    [@message.content, *texts].compact_blank.join("\n")
   end
 
   private
