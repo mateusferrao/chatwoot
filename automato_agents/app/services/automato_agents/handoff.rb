@@ -13,7 +13,8 @@ class AutomatoAgents::Handoff
     @conversation = run.conversation
   end
 
-  # output: the agent answer parsed from JSON (Agents::Reply). Yields the text for the customer,
+  # output: the agent answer parsed from JSON (Agents::Reply). Yields each message for the customer
+  # (the agent text as Chatwoot::ReplyText sends it, which may be several),
   # which the caller sends and records: the agent text, or the rule message when the reply hands
   # the conversation off. A handoff that is not due yet (an unknown answer before the `after`-th)
   # sends the agent text and is counted.
@@ -22,7 +23,7 @@ class AutomatoAgents::Handoff
     return hand_off(reply.rule, &) if due?(reply.rule)
     raise AutomatoAgents::Turn::BlankTextError, 'the agent returned no text' if reply.text.blank?
 
-    yield reply.text
+    AutomatoAgents::Chatwoot::ReplyText.new(reply.text).messages.each(&)
     state.update!(unknown_answers_count: state.unknown_answers_count + 1) if reply.rule == 'unknown_answer'
   end
 

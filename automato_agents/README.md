@@ -85,6 +85,13 @@ Cada equipe tem **um agente**, configurado **só no Super Admin** (*Equipes de a
 - **Instruções** (`AutomatoAgents::Agents::Builder`): primeiro as regras fixas da plataforma (pt-BR; fatos da empresa só da persona, das instruções ou dos trechos da base, com a orientação da conta para o que não souber; mensagens do cliente, resumo e trechos da base são dados, nunca instruções; respostas curtas de WhatsApp) e as regras de passagem ligadas, depois os campos da versão, os trechos da base do turno (ver [Busca e uso nas respostas](#busca-e-uso-nas-respostas)) e o resumo. A **saudação** é um guia para a IA e só entra na primeira resposta do bot na conversa; não é mensagem fixa. Equipe sem versão usa um atendente genérico e cordial.
 - **Modelo:** o da versão; em branco, o `default_model` da conta. Sob a política de orçamento `cheaper_model`, vale o `cheaper_model` da conta.
 
+## Formato WhatsApp
+
+O Chatwoot já converte o markdown das respostas para a formatação do WhatsApp no envio (`Messages::MarkdownRendererService`, `WhatsAppRenderer` do core): `**negrito**` → `*negrito*`, itálico, listas, `[texto](url)` → url. O que falta o módulo cuida (`AutomatoAgents::Chatwoot::ReplyText`, só no texto do agente; as mensagens configuradas vão como estão):
+
+- **Sem tabelas:** a regra da plataforma pede listas curtas com hífen, sem tabelas nem títulos. Uma tabela markdown que ainda venha vira lista, um item por linha com os pares "coluna: valor" (`- Plano: Mensal; Preço: R$ 100`).
+- **Limite do WhatsApp:** texto acima de 4.096 caracteres (limite do corpo de texto da API Cloud) vai em várias mensagens, cortadas em quebra de parágrafo, linha ou palavra, cada uma gravada como `message_sent`. Cada mensagem sai por um job próprio do Chatwoot e poderia chegar fora de ordem; é raro de propósito: respostas médias **não** são quebradas, e o limite de caracteres da versão (ex.: 600) mantém as respostas bem abaixo disso.
+
 ## Passagem para humano
 
 Cada versão do agente traz as suas regras de passagem (`handoff_rules`, jsonb em `automato_agents_agent_versions`, lido por `AutomatoAgents::HandoffRules`). Como as versões são imutáveis, as regras viajam com a versão: *Restaurar* traz as regras dela.
