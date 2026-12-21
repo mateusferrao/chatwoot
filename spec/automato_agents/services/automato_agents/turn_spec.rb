@@ -273,13 +273,15 @@ RSpec.describe AutomatoAgents::Turn do
       'https://openrouter.ai/api/v1/embeddings'
     end
 
+    # Answers every input with the same vector.
     def stub_query_embedding(status: 200)
-      stub_request(:post, embeddings_url).to_return(
-        status: status, headers: { 'Content-Type' => 'application/json' },
-        body: { object: 'list', model: 'openai/text-embedding-3-small',
-                data: [{ object: 'embedding', index: 0, embedding: [1.0] + Array.new(1535, 0.0) }],
-                usage: { prompt_tokens: 8, total_tokens: 8, cost: 0.00000016 } }.to_json
-      )
+      stub_request(:post, embeddings_url).to_return do |request|
+        vector = [1.0] + Array.new(1535, 0.0)
+        data = JSON.parse(request.body)['input'].each_index.map { |index| { object: 'embedding', index: index, embedding: vector } }
+        { status: status, headers: { 'Content-Type' => 'application/json' },
+          body: { object: 'list', model: 'openai/text-embedding-3-small', data: data,
+                  usage: { prompt_tokens: 8, total_tokens: 8, cost: 0.00000016 } }.to_json }
+      end
     end
 
     def embedding_inputs
@@ -305,7 +307,7 @@ RSpec.describe AutomatoAgents::Turn do
       expect(run).to have_attributes(status: 'succeeded', cost_usd: BigDecimal('0.00000016') + BigDecimal('0.00012345'))
     end
 
-    it 'searches a short message with the previous customer message' do
+    it 'searches a short message alone and with the previous customer message' do
       stub_query_embedding
 
       deliver('Quero saber do plano anual')
@@ -313,7 +315,7 @@ RSpec.describe AutomatoAgents::Turn do
       deliver('e quanto custa?')
       run_scheduled_turns
 
-      expect(embedding_inputs.last).to eq(['Quero saber do plano anual e quanto custa?'])
+      expect(embedding_inputs.last).to eq(['e quanto custa?', 'Quero saber do plano anual e quanto custa?'])
     end
 
     it 'still answers when the query embedding fails, with the chunks found by words' do
@@ -360,8 +362,8 @@ RSpec.describe AutomatoAgents::Turn do
       deliver_attachment(:audio, 'voz.ogg', 'audio/ogg')
       run_scheduled_turns
 
-      expect(embedding_inputs.last).to eq(['Quero saber do plano anual e quanto custa?'])
-      expect(last_search_step.input['query']).to eq('Quero saber do plano anual e quanto custa?')
+      expect(embedding_inputs.last).to eq(['e quanto custa?', 'Quero saber do plano anual e quanto custa?'])
+      expect(last_search_step.input).to include('query' => 'e quanto custa?', 'context_query' => 'Quero saber do plano anual e quanto custa?')
       expect(last_search_step.output['chunks'].pluck('chunk_id')).to eq([chunk.id])
     end
 
