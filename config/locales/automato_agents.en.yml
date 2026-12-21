@@ -15,6 +15,9 @@ en:
       automato_agents/knowledge_source:
         one: 'Knowledge base'
         other: 'Knowledge base'
+      automato_agents/run:
+        one: 'Agent turn'
+        other: 'Agent turns'
     attributes:
       automato_agents/account_setting:
         account: 'Account'
@@ -82,6 +85,21 @@ en:
         extracted_text: 'Extracted text (first 5,000 characters)'
         created_at: 'Created at'
         updated_at: 'Updated at'
+      automato_agents/run:
+        id: 'ID'
+        created_at: 'Created at'
+        account: 'Account'
+        team: 'Team'
+        conversation: 'Conversation'
+        status: 'Status'
+        trigger_message_id: 'Trigger message'
+        started_at: 'Started at'
+        finished_at: 'Finished at'
+        duration_ms: 'Duration (ms)'
+        cost_usd: 'Cost'
+        error_class: 'Error class'
+        error_message: 'Error'
+        steps: 'Steps'
     errors:
       models:
         automato_agents/team:
@@ -142,6 +160,15 @@ en:
         status: 'Status'
         chunks_count: 'Chunks'
         processed_at: 'Processed at'
+      automato_agents__run:
+        id: 'ID'
+        created_at: 'Created at'
+        account: 'Account'
+        team: 'Team'
+        conversation: 'Conversation'
+        status: 'Status'
+        duration_ms: 'Duration (ms)'
+        cost_usd: 'Cost'
   automato_agents:
     errors:
       inbox_linked_to_another_bot: "The inbox '%{inbox}' is already linked to another bot. Remove that link before adding the inbox to an agent team."
@@ -165,6 +192,22 @@ en:
       processing: 'Processing'
       ready: 'Ready'
       failed: 'Failed'
+    run_statuses:
+      running: 'Running'
+      succeeded: 'Succeeded'
+      failed: 'Failed'
+    step_kinds:
+      llm_call: 'Model call'
+      tool_call: 'Tool call'
+      handoff: 'Handoff'
+      message_sent: 'Message sent'
+      guardrail: 'Guardrail'
+      budget: 'Budget'
+      unsupported_input: 'Unsupported input'
+      summary: 'History summary'
+      media: 'Media to text'
+      knowledge_search: 'Knowledge search'
+      error: 'Error'
     budget_policies:
       handoff: 'Hand off to humans'
       cheaper_model: 'Answer with the cheaper model'
@@ -204,6 +247,7 @@ en:
         configure: 'Configure agent'
         versions: 'Versions'
         knowledge: 'Knowledge base'
+        runs: 'Turns'
       knowledge_sources:
         reprocess: 'Reprocess'
         reprocess_confirm: 'Extract the text again and rebuild the chunks of this source?'
@@ -211,6 +255,19 @@ en:
         no_file: 'No file'
         stuck: 'Interrupted: still processing after %{minutes} minutes (the worker probably restarted). Click Reprocess to try again.'
         file_hint: 'PDF (read with OCR), DOCX, XLSX, TXT or CSV, up to the account limit. A FAQ needs no file.'
+      runs:
+        title: 'Turn #%{id}'
+        no_steps: 'No steps recorded'
+        step_kind: 'Step'
+        step_duration: 'Duration'
+        step_cost: 'Cost'
+        step_input: 'Input'
+        step_output: 'Output'
+        all_accounts: 'All accounts'
+        all_statuses: 'All statuses'
+        from: 'From (day)'
+        to: 'To (day, inclusive)'
+        filter: 'Filter'
       team_inboxes:
         none: 'No inboxes'
         empty: 'This account has no inboxes yet.'

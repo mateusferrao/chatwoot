@@ -15,6 +15,9 @@ pt_BR:
       automato_agents/knowledge_source:
         one: 'Base de conhecimento'
         other: 'Base de conhecimento'
+      automato_agents/run:
+        one: 'Turno do agente'
+        other: 'Turnos do agente'
     attributes:
       automato_agents/account_setting:
         account: 'Conta'
@@ -82,6 +85,21 @@ pt_BR:
         extracted_text: 'Texto extraído (primeiros 5.000 caracteres)'
         created_at: 'Criada em'
         updated_at: 'Atualizada em'
+      automato_agents/run:
+        id: 'ID'
+        created_at: 'Criado em'
+        account: 'Conta'
+        team: 'Equipe'
+        conversation: 'Conversa'
+        status: 'Status'
+        trigger_message_id: 'Mensagem que disparou'
+        started_at: 'Início'
+        finished_at: 'Fim'
+        duration_ms: 'Duração (ms)'
+        cost_usd: 'Custo'
+        error_class: 'Classe do erro'
+        error_message: 'Erro'
+        steps: 'Passos'
     errors:
       models:
         automato_agents/team:
@@ -142,6 +160,15 @@ pt_BR:
         status: 'Status'
         chunks_count: 'Trechos'
         processed_at: 'Processada em'
+      automato_agents__run:
+        id: 'ID'
+        created_at: 'Criado em'
+        account: 'Conta'
+        team: 'Equipe'
+        conversation: 'Conversa'
+        status: 'Status'
+        duration_ms: 'Duração (ms)'
+        cost_usd: 'Custo'
   automato_agents:
     errors:
       inbox_linked_to_another_bot: "A caixa de entrada '%{inbox}' já está ligada a outro bot. Remova esse vínculo antes de adicioná-la a uma equipe de agentes."
@@ -165,6 +192,22 @@ pt_BR:
       processing: 'Processando'
       ready: 'Pronta'
       failed: 'Erro'
+    run_statuses:
+      running: 'Em andamento'
+      succeeded: 'Concluído'
+      failed: 'Falhou'
+    step_kinds:
+      llm_call: 'Chamada ao modelo'
+      tool_call: 'Ferramenta'
+      handoff: 'Passagem para humano'
+      message_sent: 'Mensagem enviada'
+      guardrail: 'Guardrail'
+      budget: 'Orçamento'
+      unsupported_input: 'Mensagem sem texto'
+      summary: 'Resumo do histórico'
+      media: 'Mídia para texto'
+      knowledge_search: 'Busca na base de conhecimento'
+      error: 'Erro'
     budget_policies:
       handoff: 'Passar para humanos'
       cheaper_model: 'Responder com o modelo econômico'
@@ -204,6 +247,7 @@ pt_BR:
         configure: 'Configurar agente'
         versions: 'Versões'
         knowledge: 'Base de conhecimento'
+        runs: 'Turnos'
       knowledge_sources:
         reprocess: 'Reprocessar'
         reprocess_confirm: 'Extrair o texto de novo e refazer os trechos desta fonte?'
@@ -211,6 +255,19 @@ pt_BR:
         no_file: 'Nenhum arquivo'
         stuck: 'Interrompida: ainda processando depois de %{minutes} minutos (o serviço provavelmente reiniciou). Clique em Reprocessar para tentar de novo.'
         file_hint: 'PDF (lido com OCR), DOCX, XLSX, TXT ou CSV, até o limite da conta. FAQ não precisa de arquivo.'
+      runs:
+        title: 'Turno #%{id}'
+        no_steps: 'Nenhum passo registrado'
+        step_kind: 'Passo'
+        step_duration: 'Duração'
+        step_cost: 'Custo'
+        step_input: 'Entrada'
+        step_output: 'Saída'
+        all_accounts: 'Todas as contas'
+        all_statuses: 'Todos os status'
+        from: 'De (dia)'
+        to: 'Até (dia, inclusive)'
+        filter: 'Filtrar'
       team_inboxes:
         none: 'Nenhuma caixa de entrada'
         empty: 'Esta conta ainda não tem caixas de entrada.'

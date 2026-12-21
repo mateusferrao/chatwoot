@@ -1,0 +1,34 @@
+<%# Classes used here must also appear in a file Tailwind scans (tailwind.config.js does not list automato_agents/). %>
+<% if field.data.empty? %>
+  <span class="text-n-slate-11"><%= t("automato_agents.super_admin.runs.no_steps") %></span>
+<% else %>
+  <%= render "table", caption: t("activerecord.attributes.automato_agents/run.steps") do %>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th><%= t("automato_agents.super_admin.runs.step_kind") %></th>
+        <th><%= t("automato_agents.super_admin.runs.step_duration") %></th>
+        <th><%= t("automato_agents.super_admin.runs.step_cost") %></th>
+        <th><%= t("automato_agents.super_admin.runs.step_input") %></th>
+        <th><%= t("automato_agents.super_admin.runs.step_output") %></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% field.data.each do |step| %>
+        <tr>
+          <td class="tabular-nums"><%= step.position %></td>
+          <td>
+            <%= t("automato_agents.step_kinds.#{step.kind}") %>
+            <% if step.name.present? %>
+              <div class="font-mono text-xs"><%= step.name %></div>
+            <% end %>
+          </td>
+          <td class="whitespace-nowrap tabular-nums"><%= step.duration_ms ? "#{step.duration_ms} ms" : "—" %></td>
+          <td class="whitespace-nowrap tabular-nums"><%= step.cost_usd ? "US$ #{step.cost_usd.round(6)}" : "—" %></td>
+          <td class="whitespace-pre-wrap break-all font-mono text-xs"><%= field.pretty(step.input) %></td>
+          <td class="whitespace-pre-wrap break-all font-mono text-xs"><%= field.pretty(step.output) %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  <% end %>
+<% end %>

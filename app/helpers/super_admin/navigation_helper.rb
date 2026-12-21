@@ -8,7 +8,8 @@ module SuperAdmin::NavigationHelper
     'automato_agents/account_settings' => 'i-lucide-brain-circuit',
     'automato_agents/teams' => 'i-lucide-sparkles',
     'automato_agents/agent_versions' => 'i-lucide-history',
-    'automato_agents/knowledge_sources' => 'i-lucide-book-open'
+    'automato_agents/knowledge_sources' => 'i-lucide-book-open',
+    'automato_agents/runs' => 'i-lucide-scroll-text'
   }.freeze
 
   # Routed resources that are reached from other pages instead of the navigation.
