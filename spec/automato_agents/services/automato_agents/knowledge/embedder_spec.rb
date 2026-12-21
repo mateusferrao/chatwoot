@@ -52,6 +52,19 @@ RSpec.describe AutomatoAgents::Knowledge::Embedder do
     expect(entries.map(&:input_tokens)).to eq([640, 10])
   end
 
+  it 'records the calls with the run and its conversation when it embeds for a turn' do
+    stub_embeddings
+    conversation = create(:conversation, account: account)
+    run = AutomatoAgents::Run.create!(account: account, team: team, conversation: conversation, status: 'running', trigger_message_id: 1,
+                                      started_at: Time.current)
+    embedder = described_class.new(team: team, model: 'openai/text-embedding-3-small', run: run)
+
+    with_modified_env(AUTOMATO_AGENTS_OPENROUTER_API_KEY: 'test-key') { embedder.embed(['Quanto custa?']) }
+
+    expect(embedder.usage_entries).to eq([AutomatoAgents::UsageEntry.sole])
+    expect(AutomatoAgents::UsageEntry.sole).to have_attributes(kind: 'embedding', team_id: team.id, run_id: run.id, conversation_id: conversation.id)
+  end
+
   it 'fails when the model returns vectors of another size' do
     stub_embeddings(dimensions: 768)
 

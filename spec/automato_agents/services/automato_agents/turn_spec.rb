@@ -257,6 +257,90 @@ RSpec.describe AutomatoAgents::Turn do
     end
   end
 
+  describe 'knowledge base' do
+    let(:source) do
+      created = create(:automato_agents_knowledge_source, team: team, title: 'Planos')
+      created.update!(status: 'ready')
+      created
+    end
+    let!(:chunk) do
+      AutomatoAgents::KnowledgeChunk.create!(account: account, team: team, knowledge_source: source, position: 0,
+                                             content: 'Plano anual: R$ 1.200 à vista.', embedding: [1.0] + Array.new(1535, 0.0),
+                                             embedding_model: 'openai/text-embedding-3-small')
+    end
+
+    def embeddings_url
+      'https://openrouter.ai/api/v1/embeddings'
+    end
+
+    def stub_query_embedding(status: 200)
+      stub_request(:post, embeddings_url).to_return(
+        status: status, headers: { 'Content-Type' => 'application/json' },
+        body: { object: 'list', model: 'openai/text-embedding-3-small',
+                data: [{ object: 'embedding', index: 0, embedding: [1.0] + Array.new(1535, 0.0) }],
+                usage: { prompt_tokens: 8, total_tokens: 8, cost: 0.00000016 } }.to_json
+      )
+    end
+
+    def embedding_inputs
+      WebMock::RequestRegistry.instance.requested_signatures.hash.keys
+                              .select { |request| request.uri == WebMock::Util::URI.normalize_uri(embeddings_url) }
+                              .map { |request| JSON.parse(request.body)['input'] }
+    end
+
+    it 'searches the team base with the customer text and gives the chunks to the agent, recording the search and its cost' do
+      stub_query_embedding
+
+      deliver('Quanto custa o plano anual de vocês?')
+      run_scheduled_turns
+
+      expect(embedding_inputs).to eq([['Quanto custa o plano anual de vocês?']])
+      expect(instructions_sent_to_model(a_list_of_requests.sole))
+        .to include("<base_de_conhecimento>\n[Fonte: Planos]\nPlano anual: R$ 1.200 à vista.\n</base_de_conhecimento>")
+      run = AutomatoAgents::Run.sole
+      expect(run.steps.map(&:kind)).to eq(%w[knowledge_search llm_call message_sent])
+      expect(run.steps.first.output['chunks'].sole).to include('chunk_id' => chunk.id, 'source_title' => 'Planos')
+      expect(run.usage_entries.order(:id).map { |entry| [entry.kind, entry.conversation_id] })
+        .to eq([['embedding', conversation.id], ['chat', conversation.id]])
+      expect(run).to have_attributes(status: 'succeeded', cost_usd: BigDecimal('0.00000016') + BigDecimal('0.00012345'))
+    end
+
+    it 'searches a short message with the previous customer message' do
+      stub_query_embedding
+
+      deliver('Quero saber do plano anual')
+      run_scheduled_turns
+      deliver('e quanto custa?')
+      run_scheduled_turns
+
+      expect(embedding_inputs.last).to eq(['Quero saber do plano anual e quanto custa?'])
+    end
+
+    it 'still answers when the query embedding fails, with the chunks found by words' do
+      stub_query_embedding(status: 503)
+
+      deliver('Quanto custa o plano anual?')
+      run_scheduled_turns
+
+      expect(bot_replies.map(&:content)).to eq([agent_reply])
+      expect(instructions_sent_to_model(a_list_of_requests.sole)).to include('Plano anual: R$ 1.200 à vista.')
+      step = AutomatoAgents::Run.sole.steps.first
+      expect(step).to have_attributes(kind: 'knowledge_search', name: 'full_text')
+      expect(step.output['embedding_error']).to start_with('RubyLLM::')
+    end
+
+    it 'neither searches nor pays an embedding when the team has no ready source' do
+      source.update!(status: 'failed')
+
+      deliver('Quanto custa o plano anual?')
+      run_scheduled_turns
+
+      expect(a_request(:post, embeddings_url)).not_to have_been_made
+      expect(AutomatoAgents::Run.sole.steps.map(&:kind)).to eq(%w[llm_call message_sent])
+      expect(instructions_sent_to_model(a_list_of_requests.sole)).not_to include('<base_de_conhecimento>')
+    end
+  end
+
   describe 'conversation history' do
     let(:cheaper_model) { 'google/gemini-2.5-flash-lite' }
 

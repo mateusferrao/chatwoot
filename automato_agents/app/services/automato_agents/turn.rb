@@ -2,7 +2,8 @@
 # conversation lock): answers the customer messages not answered yet with the team agent, given
 # the conversation history and summary (AutomatoAgents::TurnContext), and records the trace (Run
 # and Steps) and the LLM usage. Attachments (audio, image, PDF, text files, location) are turned
-# into text first by the media port (AutomatoAgents::Media::TurnInput), within per-turn limits.
+# into text first by the media port (AutomatoAgents::Media::TurnInput), within per-turn limits;
+# the resulting text is also what the team knowledge base is searched with.
 # The account monthly budget is checked before calling the AI. On
 # any failure the customer gets the account fallback message and the conversation goes to
 # humans, so it never stays pending on the bot.
@@ -125,7 +126,7 @@ class AutomatoAgents::Turn
     # resolved before any request, so a missing key raises here
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     turn_context = AutomatoAgents::TurnContext.new(run: @run, setting: @setting, llm_context: llm_context, messages: messages)
-    agent = turn_context.agent(use_cheaper_model: use_cheaper_model)
+    agent = turn_context.agent(input: input, use_cheaper_model: use_cheaper_model)
     llm_calls = []
     agent_started_at = Time.current
     result = run_agent(llm_context, agent, input, turn_context.history_entries, llm_calls)

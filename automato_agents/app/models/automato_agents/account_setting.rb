@@ -13,13 +13,16 @@
 #  fallback_message        :text             default("Desculpe, tive um problema por aqui. Vou te passar para alguém da nossa equipe."), not null
 #  history_messages_limit  :integer          default(20), not null
 #  knowledge_max_file_mb   :integer          default(20), not null
+#  knowledge_min_similarity :decimal(3, 2)  default(0.3), not null
 #  knowledge_pdf_engine    :string           default("mistral-ocr"), not null
+#  knowledge_top_k         :integer          default(5), not null
 #  media_max_file_mb       :integer          default(15), not null
 #  media_model             :string           default("google/gemini-2.5-flash-lite"), not null
 #  monthly_budget_brl      :decimal(12, 2)
 #  pdf_engine              :string           default("native"), not null
 #  usd_brl_rate            :decimal(10, 4)   default(5.5), not null
 #  created_at              :datetime         not null
+#  unknown_answer_guide    :text             default("Diga que vai confirmar com a equipe e siga entendendo a necessidade do cliente."), not null
 #  unsupported_input_message :text           default("Não consegui abrir o que você enviou. Pode me escrever o que você precisa?"), not null
 #  updated_at              :datetime         not null
 #  account_id              :bigint           not null
@@ -64,6 +67,13 @@ class AutomatoAgents::AccountSetting < ApplicationRecord
   validates :embedding_model, presence: true
   validates :knowledge_pdf_engine, inclusion: { in: KNOWLEDGE_PDF_ENGINES }
   validates :knowledge_max_file_mb, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 20 }
+  # The knowledge search of each turn (see AutomatoAgents::Knowledge::Search): how many chunks go
+  # into the prompt, the cosine similarity below which a vector candidate is dropped, and what the
+  # agent does when neither the agent configuration nor the chunks have the answer (see
+  # AutomatoAgents::Agents::Builder).
+  validates :knowledge_top_k, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 10 }
+  validates :knowledge_min_similarity, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1 }
+  validates :unknown_answer_guide, presence: true
   # Checked before the module is enabled, so the teams are never left enabled with their links
   # inactive. Disabling is not checked: it must always work.
   validate :teams_servable, if: -> { enabled? && will_save_change_to_enabled? }

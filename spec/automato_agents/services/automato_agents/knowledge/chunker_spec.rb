@@ -89,6 +89,45 @@ RSpec.describe AutomatoAgents::Knowledge::Chunker do
     expect(chunks('Botox | 1200', spreadsheet: true)).to eq(['Botox | 1200'])
   end
 
+  describe 'markdown tables (the PDF OCR text)' do
+    let(:ocr_text) { Rails.root.join('spec/fixtures/files/automato_agents/knowledge_pdf_ocr.md').read }
+    let(:header) { "| Opção para o cliente | Casos que aparecem | O que a IA pergunta a mais | Etiqueta que já existe |\n| --- | --- | --- | --- |" }
+    let(:rows) { ocr_text.lines(chomp: true).grep(/\A\| \d\. /) }
+
+    it 'starts a chunk that continues a table with its header and separator lines, so each piece reads alone' do
+      result = chunks(ocr_text)
+
+      table_chunks = result.select { |chunk| rows.any? { |row| chunk.include?(row) } }
+      expect(table_chunks.size).to be > 1
+      expect(table_chunks).to all(include("#{header}\n"))
+      expect(table_chunks.drop(1)).to all(start_with("#{header}\n"))
+      expect(table_chunks.flat_map { |chunk| chunk.lines(chomp: true) & rows }.uniq).to eq(rows)
+      expect(result).to all(satisfy { |chunk| chunk.length <= described_class::MAX_CHARS })
+    end
+
+    it 'keeps a long table within the chunk size, its header in every chunk' do
+      table_header = "| #{Array.new(6) { |index| "Coluna #{index}" }.join(' | ')} |\n|#{' --- |' * 6}"
+      table_rows = Array.new(40) { |index| "| Serviço #{index} | #{'detalhe ' * 8}| R$ #{100 + index} | 30 min | sim | não |" }
+
+      result = chunks("Tabela de serviços:\n\n#{table_header}\n#{table_rows.join("\n")}\n\nFim da tabela.")
+
+      expect(result).to all(satisfy { |chunk| chunk.length <= described_class::MAX_CHARS })
+      with_rows = result.select { |chunk| chunk.include?('| Serviço ') }
+      expect(with_rows.size).to be > 2
+      expect(with_rows.drop(1)).to all(start_with("#{table_header}\n| Serviço "))
+      expect(with_rows.flat_map { |chunk| chunk.lines(chomp: true) & table_rows }.uniq).to eq(table_rows)
+    end
+
+    it 'does not repeat a header for lines that only look like a table, without a separator line' do
+      lines = Array.new(30) { |index| "| item #{index} | #{'texto ' * 10}|" }
+
+      result = chunks(lines.join("\n"))
+
+      expect(result.size).to be > 1
+      expect(result.drop(1)).to all(satisfy { |chunk| !chunk.start_with?("#{lines.first}\n") })
+    end
+  end
+
   it 'keeps at most MAX_CHUNKS chunks, logging the rest' do
     stub_const("#{described_class}::MAX_CHUNKS", 2)
     allow(Rails.logger).to receive(:warn)

@@ -142,5 +142,11 @@ RSpec.describe AutomatoAgents::Llm::OpenRouterProvider do
       expect(configs[0]).to have_attributes(request_timeout: 180, max_retries: 0, openrouter_api_key: api_key)
       expect(configs[1]).to have_attributes(request_timeout: 60, max_retries: 1, openrouter_api_key: api_key)
     end
+
+    it 'gives the embedding of the customer text in a turn a short timeout and no retry' do
+      config = with_modified_env(AUTOMATO_AGENTS_OPENROUTER_API_KEY: api_key) { provider.query_embedding_context.config }
+
+      expect(config).to have_attributes(request_timeout: 10, max_retries: 0, openrouter_api_key: api_key)
+    end
   end
 end

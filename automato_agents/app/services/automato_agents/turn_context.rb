@@ -1,7 +1,9 @@
-# What the agent sees in a turn: the team agent (Agents::Builder) with the conversation summary in
-# its instructions, and the public messages before the ones it answers as history
+# What the agent sees in a turn: the team agent (Agents::Builder) with the knowledge base chunks
+# found for the customer text (Knowledge::Search) and the conversation summary in its
+# instructions, and the public messages before the ones it answers as history
 # (Chatwoot::ConversationHistory), within the account history limit. Bringing the summary up to
-# date is an AI call of its own, with the account cheaper model, recorded in the run.
+# date is an AI call of its own, with the account cheaper model, recorded in the run; so is the
+# embedding of the knowledge search.
 class AutomatoAgents::TurnContext
   # messages: the unanswered customer messages the turn answers, oldest first
   def initialize(run:, setting:, llm_context:, messages:)
@@ -11,12 +13,13 @@ class AutomatoAgents::TurnContext
     @messages = messages
   end
 
-  def agent(use_cheaper_model:)
+  # input: the customer text the agent answers, which the knowledge base is searched with.
+  def agent(input:, use_cheaper_model:)
+    knowledge = AutomatoAgents::Knowledge::Search.new(run: @run, setting: @setting).chunks_for(input, previous_text: previous_customer_text)
     summary = AutomatoAgents::Conversations::Summarizer.new(run: @run, llm_context: @llm_context, model: @setting.cheaper_model)
                                                        .summarize(conversation_state, history)
-    AutomatoAgents::Agents::Builder.build(
-      run: @run, setting: @setting, use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary
-    )
+    AutomatoAgents::Agents::Builder.for(run: @run, setting: @setting)
+                                   .build(use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary, knowledge: knowledge)
   end
 
   # The conversation_history of the run.
@@ -33,6 +36,11 @@ class AutomatoAgents::TurnContext
       limit: @setting.history_messages_limit - @messages.size,
       summarized_through: conversation_state.summarized_through_message_id
     )
+  end
+
+  # The last customer message of the history, the context of a short question.
+  def previous_customer_text
+    history_entries.reverse.find { |entry| entry[:role] == :user }&.dig(:content)
   end
 
   def conversation_state

@@ -219,6 +219,38 @@ RSpec.describe 'Super Admin automato agents account settings', type: :request do
       expect(setting.reload).to have_attributes(media_model: 'google/gemini-3.1-flash-lite', pdf_engine: 'mistral-ocr', media_max_file_mb: 10)
     end
 
+    it 'shows and edits the knowledge search settings of the account' do
+      setting = create(:automato_agents_account_setting, account: account)
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}"
+      expect(response.body).to include('Knowledge chunks per answer (1 to 10)', 'Minimum knowledge similarity (0 to 1)',
+                                       'When the answer is not known', 'Diga que vai confirmar com a equipe')
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}/edit"
+      expect(response.body).to include('automato_agents_account_setting[knowledge_top_k]',
+                                       'automato_agents_account_setting[knowledge_min_similarity]',
+                                       'automato_agents_account_setting[unknown_answer_guide]')
+
+      update_setting(setting, knowledge_top_k: '3', knowledge_min_similarity: '0.45',
+                              unknown_answer_guide: 'Peça o e-mail e diga que a equipe retorna.')
+
+      expect(response).to redirect_to("/super_admin/automato_agents/account_settings/#{setting.id}")
+      expect(setting.reload).to have_attributes(knowledge_top_k: 3, knowledge_min_similarity: BigDecimal('0.45'),
+                                                unknown_answer_guide: 'Peça o e-mail e diga que a equipe retorna.')
+    end
+
+    it 'shows invalid knowledge search settings as form errors' do
+      setting = create(:automato_agents_account_setting, account: account)
+
+      update_setting(setting, knowledge_top_k: '11', knowledge_min_similarity: '1.5', unknown_answer_guide: '')
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(CGI.unescapeHTML(response.body)).to include('Knowledge chunks per answer (1 to 10) must be less than or equal to 10',
+                                                         'Minimum knowledge similarity (0 to 1) must be less than or equal to 1',
+                                                         "When the answer is not known (guide for the agent) can't be blank")
+      expect(setting.reload).to have_attributes(knowledge_top_k: 5, knowledge_min_similarity: BigDecimal('0.3'))
+    end
+
     it 'shows invalid media settings as form errors' do
       setting = create(:automato_agents_account_setting, account: account)
 

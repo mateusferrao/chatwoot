@@ -3,6 +3,10 @@
 # the middle. A chunk starts with the last ~OVERLAP_CHARS characters of the previous one (from a
 # word boundary), so a passage cut between two chunks keeps its context.
 #
+# Markdown tables (the PDF OCR writes "| a | b |" rows under a header and a "| --- | --- |" line):
+# a chunk that starts in the middle of a table starts with its header and separator lines instead
+# of the overlap, so the rows it carries still say what each column is.
+#
 # Spreadsheets (the text of Media::XlsxText): every chunk of a sheet starts with its
 # "Planilha: <name>" line and the line after it (the header), so a chunk with "Botox | 1200" knows
 # what each column is. Rows are never cut between chunks (unless a row is longer than a chunk), so
@@ -15,14 +19,18 @@ class AutomatoAgents::Knowledge::Chunker
   MAX_CHUNKS = 2_000
   # A piece is joined to the overlap by up to 2 characters ("\n\n"), and still fits a chunk.
   MAX_PIECE_CHARS = MAX_CHARS - OVERLAP_CHARS - 2
-  # The sheet name and header repeated in every chunk of the sheet are cut here, so rows still fit.
-  MAX_SHEET_HEADING_CHARS = 400
+  # The heading repeated in every chunk of a sheet or a table (the sheet name and header, or the
+  # table header and separator lines) is cut here, so rows still fit.
+  MAX_HEADING_CHARS = 400
   SHEET_TITLE = 'Planilha: '.freeze
   # Where a text too long for a piece is split, in order, and how its parts are joined again.
   SPLITS = [[/\n[ \t]*\n\s*/, "\n\n"], [/\n/, "\n"], [/[ \t]+/, ' ']].freeze
+  TABLE_ROW = /\A\|/
+  TABLE_SEPARATOR = /\A\|[ \t:|-]*-{3,}[ \t:|-]*\z/
 
-  # A part of the text that fits a chunk, and how it is joined to the part before it.
-  Piece = Struct.new(:joiner, :text)
+  # A part of the text that fits a chunk, how it is joined to the part before it and, for a table
+  # row, the table heading a chunk starting with it repeats.
+  Piece = Struct.new(:joiner, :text, :heading)
 
   def initialize(text, spreadsheet: false)
     @text = text.to_s.strip
@@ -47,7 +55,7 @@ class AutomatoAgents::Knowledge::Chunker
 
   def sheet_chunks
     sheets.flat_map do |heading, rows|
-      heading = cut_at_word(heading, MAX_SHEET_HEADING_CHARS)
+      heading = cut_at_word(heading, MAX_HEADING_CHARS)
       next [heading] if rows.empty?
 
       limit = MAX_CHARS - heading.length - 1
@@ -78,8 +86,42 @@ class AutomatoAgents::Knowledge::Chunker
     pattern, inner_joiner = SPLITS[level]
     return cut_word(text, limit, joiner) if pattern.nil?
 
-    text.split(pattern).reject(&:blank?).each_with_index.flat_map do |part, index|
-      pieces(part.strip, limit, joiner: index.zero? ? joiner : inner_joiner, level: level + 1)
+    parts = text.split(pattern).reject(&:blank?).map(&:strip)
+    inner_joiner == "\n" ? line_pieces(parts, limit, joiner) : part_pieces(parts, limit, joiner, inner_joiner, level + 1)
+  end
+
+  # The pieces of the paragraphs or words of a text too long for a piece.
+  def part_pieces(parts, limit, joiner, inner_joiner, level)
+    parts.each_with_index.flat_map do |part, index|
+      pieces(part, limit, joiner: index.zero? ? joiner : inner_joiner, level: level)
+    end
+  end
+
+  # The lines of a paragraph too long for a piece. The rows of a markdown table carry its heading,
+  # and are cut so a chunk that starts with the heading still fits.
+  def line_pieces(lines, limit, joiner)
+    headings = table_headings(lines)
+    lines.each_with_index.flat_map do |line, index|
+      heading = headings[index] && cut_at_word(headings[index], MAX_HEADING_CHARS)
+      line_limit = heading ? [limit, MAX_CHARS - heading.length - 1].min : limit
+      pieces(line, line_limit, joiner: index.zero? ? joiner : "\n", level: 2).each { |piece| piece.heading = heading }
+    end
+  end
+
+  # For each line, the header and separator lines of the markdown table whose body it is in; nil
+  # for the other lines, the header and the separator included. "|" lines without a separator
+  # line under the first are not a table.
+  def table_headings(lines)
+    heading = nil
+    lines.each_with_index.map do |line, index|
+      if index.positive? && line.match?(TABLE_SEPARATOR) && lines[index - 1].match?(TABLE_ROW)
+        heading = "#{lines[index - 1]}\n#{line}"
+        nil
+      elsif line.match?(TABLE_ROW) && !lines[index + 1].to_s.match?(TABLE_SEPARATOR)
+        heading
+      else
+        heading = nil
+      end
     end
   end
 
@@ -96,11 +138,19 @@ class AutomatoAgents::Knowledge::Chunker
       if current && current.length + piece.joiner.length + piece.text.length <= limit
         current << piece.joiner << piece.text
       else
-        start = overlap ? overlap_of(current) : ''
-        chunks << (start.empty? ? piece.text.dup : "#{start}#{piece.joiner}#{piece.text}")
+        chunks << new_chunk(current, piece, overlap)
       end
     end
     chunks
+  end
+
+  # A chunk starting with piece: after the table heading for a table row, otherwise after the
+  # overlap of the previous chunk (when overlapping).
+  def new_chunk(previous, piece, overlap)
+    return "#{piece.heading}\n#{piece.text}" if piece.heading
+
+    start = overlap ? overlap_of(previous) : ''
+    start.empty? ? piece.text.dup : "#{start}#{piece.joiner}#{piece.text}"
   end
 
   # The end of a chunk, from the first word boundary of its last OVERLAP_CHARS characters ('' for
