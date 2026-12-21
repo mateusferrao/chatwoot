@@ -33,4 +33,23 @@ RSpec.describe AutomatoAgents::UsageEntry do
 
     expect(saved.reload.cost_usd).to eq(BigDecimal('0.00012345'))
   end
+
+  describe '.origin_expression' do
+    it 'groups the entries by conversation, playground and knowledge ingestion, from their run' do
+      account = create(:account)
+      team = create(:automato_agents_team, account: account)
+      conversation_run = AutomatoAgents::Run.create!(account: account, team: team, conversation: create(:conversation, account: account),
+                                                     status: 'succeeded')
+      playground_run = AutomatoAgents::Run.create!(account: account, team: team, status: 'succeeded',
+                                                   playground_session: create(:automato_agents_playground_session, team: team))
+      create_list(:automato_agents_usage_entry, 2, account: account, run: conversation_run)
+      create(:automato_agents_usage_entry, account: account, run: playground_run)
+      create(:automato_agents_usage_entry, account: account)
+
+      origin = described_class.origin_expression
+      counts = described_class.where(account: account).left_joins(:run).group(origin).count
+
+      expect(counts).to eq('conversation' => 2, 'playground' => 1, 'knowledge' => 1)
+    end
+  end
 end

@@ -67,6 +67,51 @@ RSpec.describe 'Super Admin automato agents account settings', type: :request do
       expect(response.body).to include('Answer with the cheaper model')
     end
 
+    it 'shows the spend of the current month with the budget and a link to the AI costs report of the account' do
+      setting = create(:automato_agents_account_setting, account: account, monthly_budget_brl: 150)
+      sao_paulo = Time.find_zone!('America/Sao_Paulo')
+      travel_to(sao_paulo.parse('2026-11-20 12:00')) do
+        create(:automato_agents_usage_entry, account: account, cost_usd: 2, usd_brl_rate: 5, spread_percent: 20, billed_cost_brl: 12,
+                                             created_at: sao_paulo.parse('2026-11-02 08:00'))
+        create(:automato_agents_usage_entry, account: account, cost_usd: 64, usd_brl_rate: 5, spread_percent: 20, billed_cost_brl: 384,
+                                             created_at: sao_paulo.parse('2026-10-31 23:00'))
+        create(:automato_agents_usage_entry, account: create(:account), cost_usd: 8, billed_cost_brl: 48)
+
+        get "/super_admin/automato_agents/account_settings/#{setting.id}"
+      end
+
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include('Spend this month', 'R$ 12.00 charged (real cost US$ 2.000000)', 'Budget: R$ 150.00',
+                                       "/super_admin/automato_agents/usage_reports?account_id=#{account.id}")
+    end
+
+    it 'shows no budget next to the spend of an account without one' do
+      setting = create(:automato_agents_account_setting, account: account)
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}"
+
+      expect(response.body).to include('R$ 0.00 charged (real cost US$ 0.000000)', 'No budget')
+    end
+
+    it 'edits the spread, with its hint, and rejects one out of range' do
+      setting = create(:automato_agents_account_setting, account: account)
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}/edit"
+      expect(response.body).to include('automato_agents_account_setting[spread_percent]',
+                                       'margin over the real cost; applies to the entries recorded from now on')
+
+      update_setting(setting, spread_percent: '35.5')
+      expect(response).to redirect_to("/super_admin/automato_agents/account_settings/#{setting.id}")
+      expect(setting.reload.spread_percent).to eq(BigDecimal('35.5'))
+
+      get "/super_admin/automato_agents/account_settings/#{setting.id}"
+      expect(response.body).to include('Spread (%, 0 to 1000)', '35.5')
+
+      update_setting(setting, spread_percent: '1000.01')
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(setting.reload.spread_percent).to eq(BigDecimal('35.5'))
+    end
+
     it 'offers on the new form only the accounts without a setting' do
       create(:automato_agents_account_setting, account: create(:account, name: 'Já configurada'))
       account

@@ -8,7 +8,8 @@ module AutomatoAgents
     'automato_agents/agent_versions' => 'i-lucide-history',
     'automato_agents/knowledge_sources' => 'i-lucide-book-open',
     'automato_agents/runs' => 'i-lucide-scroll-text',
-    'automato_agents/playground_sessions' => 'i-lucide-flask-conical'
+    'automato_agents/playground_sessions' => 'i-lucide-flask-conical',
+    'automato_agents/usage_reports' => 'i-lucide-receipt-text'
   }.freeze
 
   def self.table_name_prefix

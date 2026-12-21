@@ -1,0 +1,9 @@
+<% scope = "automato_agents.super_admin.monthly_spend" %>
+<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+  <span class="tabular-nums"><%= t("#{scope}.summary", billed: usage_brl(field.totals.billed_brl), cost: usage_usd(field.totals.cost_usd)) %></span>
+  <span class="tabular-nums text-n-slate-11">
+    <%= field.monthly_budget_brl ? t("#{scope}.budget", budget: usage_brl(field.monthly_budget_brl)) : t("#{scope}.no_budget") %>
+  </span>
+  <%= render "button", label: t("#{scope}.report"), variant: :secondary,
+                       url: super_admin_automato_agents_usage_reports_path(account_id: field.account_id) %>
+</div>

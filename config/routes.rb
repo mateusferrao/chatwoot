@@ -858,6 +858,8 @@ Rails.application.routes.draw do
         resources :playground_sessions, only: [:index, :show, :new, :create] do
           post :messages, on: :member
         end
+        # the AI costs report, read-only
+        resources :usage_reports, only: [:index]
       end
       resources :platform_banners
       resource :instance_status, only: [:show]

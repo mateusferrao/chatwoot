@@ -79,6 +79,72 @@ RSpec.describe AutomatoAgents::Usage::Recorder do
     expect(entry).to have_attributes(team_id: nil, conversation_id: nil, kind: 'vision')
   end
 
+  describe 'billing' do
+    let(:reported_cost) { 0.00012345 }
+
+    def configure(**attributes)
+      AutomatoAgents::AccountSetting.for(account).update!(**attributes)
+    end
+
+    it 'charges the real cost at the dollar rate of the account, without a spread by default' do
+      configure(usd_brl_rate: 5.25)
+
+      entry = record.reload
+
+      # 0.00012345 * 5.25 = 0.0006481125
+      expect(entry).to have_attributes(billed_cost_brl: BigDecimal('0.000648'), usd_brl_rate: BigDecimal('5.25'), spread_percent: 0)
+    end
+
+    it 'adds the spread of the account over the real cost' do
+      configure(usd_brl_rate: 5, spread_percent: 30)
+
+      entry = record.reload
+
+      # 0.00012345 * 1.3 * 5 = 0.000802425
+      expect(entry).to have_attributes(billed_cost_brl: BigDecimal('0.000802'), usd_brl_rate: 5, spread_percent: 30)
+    end
+
+    it 'uses the default dollar rate and no spread for an account without settings' do
+      entry = record.reload
+
+      # 0.00012345 * 5.5 = 0.000678975
+      expect(entry).to have_attributes(billed_cost_brl: BigDecimal('0.000679'), usd_brl_rate: BigDecimal('5.5'), spread_percent: 0)
+    end
+
+    it 'keeps the charge of the previous entries when the dollar rate or the spread change' do
+      configure(usd_brl_rate: 5, spread_percent: 0)
+      before_change = record
+
+      configure(usd_brl_rate: 6, spread_percent: 100)
+      after_change = record
+
+      expect(before_change.reload).to have_attributes(billed_cost_brl: BigDecimal('0.000617'), usd_brl_rate: 5, spread_percent: 0)
+      expect(after_change.reload).to have_attributes(billed_cost_brl: BigDecimal('0.001481'), usd_brl_rate: 6, spread_percent: 100)
+    end
+
+    it 'charges nothing for a playground turn, keeping the dollar rate and the spread' do
+      configure(usd_brl_rate: 5, spread_percent: 30)
+      session = create(:automato_agents_playground_session, team: team)
+      run = AutomatoAgents::Run.create!(account: account, team: team, playground_session: session, status: 'running')
+
+      entry = described_class.record!(account: account, model: model, message: message, team: team, run: run).reload
+
+      expect(entry).to have_attributes(cost_usd: BigDecimal('0.00012345'), billed_cost_brl: 0, usd_brl_rate: 5, spread_percent: 30)
+    end
+
+    context 'when the cost is unknown' do
+      let(:reported_cost) { nil }
+
+      it 'leaves the entry out of the charge' do
+        configure(usd_brl_rate: 5, spread_percent: 30)
+
+        entry = record.reload
+
+        expect(entry).to have_attributes(cost_usd: nil, billed_cost_brl: nil, usd_brl_rate: nil, spread_percent: nil)
+      end
+    end
+  end
+
   it 'rejects unknown scope keys' do
     expect { described_class.record!(account: account, model: model, message: message, inbox: 1) }.to raise_error(ArgumentError)
   end

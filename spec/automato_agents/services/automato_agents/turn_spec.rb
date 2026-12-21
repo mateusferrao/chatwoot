@@ -772,7 +772,7 @@ RSpec.describe AutomatoAgents::Turn do
     let(:cheaper_model) { 'google/gemini-2.5-flash-lite' }
     let(:budget_message) { 'Agora vou te passar para alguém da equipe.' }
 
-    # 2 USD at 5 BRL reach the budget of 10 BRL
+    # 2 USD at 5 BRL (no spread) reach the budget of 10 BRL
     def configure_budget(policy, monthly_budget_brl: 10)
       AutomatoAgents::AccountSetting.for(account).update!(
         monthly_budget_brl: monthly_budget_brl, usd_brl_rate: 5, budget_policy: policy,
@@ -781,7 +781,7 @@ RSpec.describe AutomatoAgents::Turn do
     end
 
     def exceed_budget
-      create(:automato_agents_usage_entry, account: account, cost_usd: 2)
+      create(:automato_agents_usage_entry, account: account, cost_usd: 2, billed_cost_brl: 10)
     end
 
     def model_requested(requested_model)
@@ -812,7 +812,8 @@ RSpec.describe AutomatoAgents::Turn do
       end
 
       it 'stops calling the AI once the budget is exceeded in the middle of the month' do
-        create(:automato_agents_usage_entry, account: account, cost_usd: 1.9)
+        # 9.5 BRL billed, plus the 0.2 USD of the first turn billed at 5 BRL
+        create(:automato_agents_usage_entry, account: account, cost_usd: 1.9, billed_cost_brl: 9.5)
         stub_request(:post, completions_url).to_return(
           status: 200, body: response_body.deep_merge(usage: { cost: 0.2 }).to_json, headers: { 'Content-Type' => 'application/json' }
         )
@@ -898,7 +899,7 @@ RSpec.describe AutomatoAgents::Turn do
     context 'without a budget' do
       it 'never blocks the agent' do
         configure_budget('handoff', monthly_budget_brl: nil)
-        create(:automato_agents_usage_entry, account: account, cost_usd: 10_000)
+        create(:automato_agents_usage_entry, account: account, cost_usd: 10_000, billed_cost_brl: 50_000)
 
         deliver('Oi')
         run_scheduled_turns
@@ -911,7 +912,7 @@ RSpec.describe AutomatoAgents::Turn do
 
     it 'does not record a budget step while within the budget' do
       configure_budget('handoff')
-      create(:automato_agents_usage_entry, account: account, cost_usd: 1.99)
+      create(:automato_agents_usage_entry, account: account, cost_usd: 1.99, billed_cost_brl: 9.95)
 
       deliver('Oi')
       run_scheduled_turns
@@ -1220,7 +1221,7 @@ RSpec.describe AutomatoAgents::Turn do
 
     it 'hands off over budget before converting any attachment' do
       AutomatoAgents::AccountSetting.find_by!(account: account).update!(monthly_budget_brl: 1, usd_brl_rate: 5, budget_policy: 'handoff')
-      create(:automato_agents_usage_entry, account: account, cost_usd: 1)
+      create(:automato_agents_usage_entry, account: account, cost_usd: 1, billed_cost_brl: 5)
       deliver_with(nil, [:audio, 'voz.ogg', 'audio/ogg'])
       run_scheduled_turns
 

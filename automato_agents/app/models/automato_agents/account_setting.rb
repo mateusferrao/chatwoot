@@ -20,6 +20,7 @@
 #  media_model             :string           default("google/gemini-2.5-flash-lite"), not null
 #  monthly_budget_brl      :decimal(12, 2)
 #  pdf_engine              :string           default("native"), not null
+#  spread_percent          :decimal(6, 2)    default(0.0), not null
 #  usd_brl_rate            :decimal(10, 4)   default(5.5), not null
 #  created_at              :datetime         not null
 #  unknown_answer_guide    :text             default("Diga que não tem essa informação e siga entendendo a necessidade do cliente."), not null
@@ -50,6 +51,9 @@ class AutomatoAgents::AccountSetting < ApplicationRecord
   validates :usd_brl_rate, numericality: { greater_than: 0 }
   # nil: no budget
   validates :monthly_budget_brl, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  # The margin over the real cost of the AI calls, in percent, frozen into each usage entry when it is
+  # recorded (AutomatoAgents::UsageEntry#assign_billing): a change applies to the next entries only.
+  validates :spread_percent, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1000 }
   validates :default_model, :cheaper_model, :fallback_message, :budget_exceeded_message, :unsupported_input_message, presence: true
   # How long a turn waits for more messages of the customer (see AutomatoAgents::TurnScheduler).
   validates :debounce_seconds, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 60 }
