@@ -2,9 +2,9 @@
 # (AutomatoAgents::AccountSetting): every source goes back to pending and is enqueued, in batches,
 # to be embedded again with the new model from the text extracted before (no OCR paid again).
 #
-# Runs on the low queue of the main Sidekiq, like the ingestions it enqueues (see IngestJob).
+# Runs in the knowledge capsule, like the ingestions it enqueues (AutomatoAgents::KnowledgeCapsule).
 class AutomatoAgents::Knowledge::ReindexJob < ApplicationJob
-  queue_as :low
+  queue_as AutomatoAgents::KnowledgeCapsule::QUEUE
 
   BATCH_SIZE = 100
 

@@ -4,8 +4,8 @@ RSpec.describe AutomatoAgents::Knowledge::ReindexJob do
   let(:account) { create(:account) }
   let(:team) { create(:automato_agents_team, account: account) }
 
-  it 'runs on the low queue of the main Sidekiq' do
-    expect(described_class.new.queue_name).to eq('low')
+  it 'runs on the knowledge queue, like the ingestions it enqueues' do
+    expect(described_class.new.queue_name).to eq('automato_agents_knowledge')
   end
 
   it 'reindexes a source with a long extracted text without loading it' do

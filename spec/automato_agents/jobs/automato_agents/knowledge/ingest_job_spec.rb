@@ -41,8 +41,8 @@ RSpec.describe AutomatoAgents::Knowledge::IngestJob do
                             .flat_map { |request| JSON.parse(request.body)['input'] }
   end
 
-  it 'runs on the low queue of the main Sidekiq, never ahead of conversation turns' do
-    expect(described_class.new.queue_name).to eq('low')
+  it 'runs on its own queue, which only the knowledge capsule of the agents Sidekiq takes' do
+    expect(described_class.new.queue_name).to eq('automato_agents_knowledge')
   end
 
   it 'ingests a text longer than the 20,000 characters of other text columns, and reprocesses it' do
@@ -73,6 +73,33 @@ RSpec.describe AutomatoAgents::Knowledge::IngestJob do
     expect(AutomatoAgents::KnowledgeChunk.count).to eq(0)
     expect(source.reload.status).to eq('processing')
     expect(AutomatoAgents::Knowledge::ReindexJob).to have_been_enqueued.with(account.id)
+  end
+
+  it 'does not mark failed a source reindexed with the new model while this job, with the old one, failed' do
+    source = faq
+    allow(ChatwootExceptionTracker).to receive(:new).and_return(instance_double(ChatwootExceptionTracker, capture_exception: nil))
+    allow(AutomatoAgents::Knowledge::Embedder).to receive(:new).and_wrap_original do |original, **arguments|
+      AutomatoAgents::AccountSetting.for(account).update!(embedding_model: 'openai/text-embedding-3-large')
+      source.reload.update!(status: 'ready')
+      embedder = original.call(**arguments)
+      allow(embedder).to receive(:embed).and_raise(RubyLLM::ServerError.new('down'))
+      embedder
+    end
+
+    perform(source)
+
+    expect(source.reload).to have_attributes(status: 'ready', error_message: nil)
+  end
+
+  it 'marks failed a source whose ingestion failed with the account model' do
+    source = faq
+    allow(ChatwootExceptionTracker).to receive(:new).and_return(instance_double(ChatwootExceptionTracker, capture_exception: nil))
+    stub_request(:post, embeddings_url).to_return(status: 500, body: { error: { message: 'down' } }.to_json,
+                                                  headers: { 'Content-Type' => 'application/json' })
+
+    perform(source)
+
+    expect(source.reload.status).to eq('failed')
   end
 
   it 'writes the chunks with their vectors and model and marks the source ready' do

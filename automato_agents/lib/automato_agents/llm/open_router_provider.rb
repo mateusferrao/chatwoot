@@ -28,7 +28,8 @@ class AutomatoAgents::Llm::OpenRouterProvider
   # A transcription or a PDF read answers in one longer response: a longer timeout, no retry.
   MEDIA_REQUEST_TIMEOUT = 30
   # Knowledge base ingestion (AutomatoAgents::Knowledge::IngestJob) runs outside any turn and
-  # lock, on the low queue of the main Sidekiq, holding one of its threads while it waits.
+  # lock, in the one-thread knowledge capsule of the agents worker (AutomatoAgents::KnowledgeCapsule),
+  # holding that thread while it waits.
   # - Reading a PDF of the base (up to 20 MB, OCR billed per page) answers once the whole file is
   #   read: a long timeout and no retry, so an OCR already billed is not paid twice.
   # - An embedding call (64 chunks at most) answers in a few seconds: one retry.
