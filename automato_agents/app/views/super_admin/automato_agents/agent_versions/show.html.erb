@@ -1,14 +1,25 @@
-<%# The Super Admin show page (app/views/super_admin/application/show.html.erb) with "restore" in place of edit and destroy: versions are immutable. %>
+<%# The Super Admin show page (app/views/super_admin/application/show.html.erb) with "restore" (or "activate", for a draft) in place of
+    edit and destroy, as versions are immutable, and the button that opens a playground session with this version. %>
 <% content_for(:title) { t("administrate.actions.show_resource", name: page.page_title) } %>
 <% content_for(:commands) { render "command_group", label: page.page_title, commands: record_commands(page.resource) } %>
+<% restore_key = page.resource.draft? ? "activate_draft" : "restore" %>
 
 <%= render "page_header", title: page.page_title, back: display_resource_name(page.resource_name) do %>
   <%= render(
     "button",
-    label: t("automato_agents.super_admin.agent_versions.restore"),
+    label: t("automato_agents.super_admin.agent_versions.try_in_playground"),
+    icon: "i-lucide-flask-conical size-4",
+    variant: :secondary,
+    post_to: super_admin_automato_agents_playground_sessions_path,
+    params: { "automato_agents_playground_session[team_id]" => page.resource.team_id,
+              "automato_agents_playground_session[agent_version_id]" => page.resource.id }
+  ) %>
+  <%= render(
+    "button",
+    label: t("automato_agents.super_admin.agent_versions.#{restore_key}"),
     icon: "i-lucide-history size-4",
     post_to: restore_super_admin_automato_agents_agent_version_path(page.resource),
-    form: { data: { confirm: t("automato_agents.super_admin.agent_versions.restore_confirm") } }
+    form: { data: { confirm: t("automato_agents.super_admin.agent_versions.#{restore_key}_confirm") } }
   ) unless page.resource.active? %>
 <% end %>
 

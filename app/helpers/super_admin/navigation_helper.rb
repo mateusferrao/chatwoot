@@ -4,13 +4,8 @@ module SuperAdmin::NavigationHelper
     'users' => 'i-lucide-users',
     'agent_bots' => 'i-lucide-bot',
     'platform_apps' => 'i-lucide-blocks',
-    'platform_banners' => 'i-lucide-megaphone',
-    'automato_agents/account_settings' => 'i-lucide-brain-circuit',
-    'automato_agents/teams' => 'i-lucide-sparkles',
-    'automato_agents/agent_versions' => 'i-lucide-history',
-    'automato_agents/knowledge_sources' => 'i-lucide-book-open',
-    'automato_agents/runs' => 'i-lucide-scroll-text'
-  }.freeze
+    'platform_banners' => 'i-lucide-megaphone'
+  }.merge(AutomatoAgents::SUPER_ADMIN_NAV_ICONS).freeze
 
   # Routed resources that are reached from other pages instead of the navigation.
   HIDDEN_RESOURCES = %w[dashboard access_tokens installation_configs].freeze

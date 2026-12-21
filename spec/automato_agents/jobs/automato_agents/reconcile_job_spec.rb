@@ -129,5 +129,17 @@ RSpec.describe AutomatoAgents::ReconcileJob do
       expect(abandoned.finished_at).to be_present
       expect(live.reload.status).to eq('running')
     end
+
+    it 'closes an abandoned playground run as failed without handing anything off, so the session takes messages again' do
+      session = create(:automato_agents_playground_session, team: team)
+      message = session.messages.create!(role: 'customer', content: 'Oi')
+      abandoned = AutomatoAgents::Run.create!(account: account, team: team, playground_session: session, status: 'running',
+                                              trigger_message_id: message.id, started_at: 11.minutes.ago)
+
+      expect { described_class.perform_now }.not_to change(Message, :count)
+
+      expect(abandoned.reload).to have_attributes(status: 'failed', error_class: 'Abandoned')
+      expect(session.reload).to be_accepts_messages
+    end
   end
 end

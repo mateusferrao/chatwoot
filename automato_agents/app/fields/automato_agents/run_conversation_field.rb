@@ -1,7 +1,7 @@
 require 'administrate/field/base'
 
-# The conversation of an agent turn, linked to it in the dashboard (the Super Admin has no
-# conversation page).
+# Where an agent turn ran: its conversation, linked to it in the dashboard (the Super Admin has no
+# conversation page), or its playground session, linked to the session page.
 class AutomatoAgents::RunConversationField < Administrate::Field::Base
   def self.searchable?
     false
@@ -13,5 +13,9 @@ class AutomatoAgents::RunConversationField < Administrate::Field::Base
 
   def dashboard_path
     "accounts/#{data.account_id}/conversations/#{data.display_id}"
+  end
+
+  def playground_session
+    resource.playground_session
   end
 end

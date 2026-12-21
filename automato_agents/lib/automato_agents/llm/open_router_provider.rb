@@ -12,7 +12,7 @@ class AutomatoAgents::Llm::OpenRouterProvider
   # request body), so one attempt takes at most timeout to connect + timeout waiting for a
   # response read.
   # - Chat calls (#context): with one retry after at most RETRY_MAX_INTERVAL,
-  #   (20 + 20) x 2 + 5 = 85 s per call. A turn makes the answer call (Turn::MAX_TURNS) and, when
+  #   (20 + 20) x 2 + 5 = 85 s per call. A turn makes the answer call (Agents::Execution::MAX_TURNS) and, when
   #   the conversation summary is updated (Conversations::Summarizer), a summary call first:
   #   ~170 s in the worst case.
   # - Media calls (#media_context, AutomatoAgents::Media::Converter): no retry, (30 + 30) = 60 s

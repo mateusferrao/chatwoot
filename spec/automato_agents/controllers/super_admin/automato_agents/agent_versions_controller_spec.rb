@@ -101,6 +101,26 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
       expect(AutomatoAgents::AgentVersion.where(team: team).count).to eq(3)
     end
 
+    it 'saves a draft without activating it, offering to try it in the playground and to activate it' do
+      active = save_version(display_name: 'Ana')
+
+      get "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}"
+      expect(response.body).to include('Save as draft (not activated; to try in the playground)')
+
+      create_version(team_id: team.id, display_name: 'Clara', draft: '1')
+
+      draft = AutomatoAgents::AgentVersion.order(:id).last
+      expect(draft).to have_attributes(number: 2, draft: true)
+      expect(team.reload.active_version).to eq(active)
+      follow_redirect!
+      expect(response.body).to include('Try in the playground', 'Activate this draft',
+                                       "/super_admin/automato_agents/agent_versions/#{draft.id}/restore")
+      expect(response.body).not_to include('Restore this version')
+      body = CGI.unescapeHTML(response.body)
+      expect(body).to include('automato_agents_playground_session[team_id]', 'automato_agents_playground_session[agent_version_id]')
+      expect(body).to include(%(value="#{draft.id}"))
+    end
+
     it 'lists the versions of a team, showing the active one, and shows a version with its restore action' do
       old = save_version(display_name: 'Ana')
       active = save_version(display_name: 'Bia')
@@ -157,6 +177,17 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
       expect(response.body).to include('Version 1: Clara', 'Configure agent', 'Versions',
                                        "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}",
                                        "/super_admin/automato_agents/agent_versions?team_id=#{team.id}")
+    end
+
+    it 'offers the playground with the active version on the team page' do
+      version = save_version(display_name: 'Clara')
+
+      get "/super_admin/automato_agents/teams/#{team.id}"
+
+      body = CGI.unescapeHTML(response.body)
+      expect(body).to include('Playground', 'action="/super_admin/automato_agents/playground_sessions"')
+      expect(body).to include(%(name="automato_agents_playground_session[team_id]" value="#{team.id}"),
+                              %(name="automato_agents_playground_session[agent_version_id]" value="#{version.id}"))
     end
 
     it 'shows the default agent on the page of a team without versions' do

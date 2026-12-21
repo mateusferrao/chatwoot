@@ -60,6 +60,29 @@ RSpec.describe 'Super Admin automato agents runs', type: :request do
       expect(listed_ids).to eq([run.id])
     end
 
+    it 'shows a playground run with its session in place of the conversation, and filters by origin' do
+      conversation_run = create_run
+      session = create(:automato_agents_playground_session, team: team)
+      playground_run = AutomatoAgents::Run.create!(account: account, team: team, playground_session: session, status: 'succeeded')
+
+      get '/super_admin/automato_agents/runs'
+      expect(listed_ids).to eq([playground_run.id, conversation_run.id])
+      expect(response.body).to include("Playground ##{session.id}", "/super_admin/automato_agents/playground_sessions/#{session.id}")
+
+      get "/super_admin/automato_agents/runs/#{playground_run.id}"
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include("Playground ##{session.id}")
+
+      get '/super_admin/automato_agents/runs', params: { origin: 'playground' }
+      expect(listed_ids).to eq([playground_run.id])
+
+      get '/super_admin/automato_agents/runs', params: { origin: 'conversations' }
+      expect(listed_ids).to eq([conversation_run.id])
+
+      get '/super_admin/automato_agents/runs', params: { origin: 'whatsapp' }
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
     it 'filters by period in days of the Sao Paulo time zone, both ends inclusive' do
       # 23:30 of Dec 19 in Sao Paulo
       late_evening = create_run(created_at: Time.utc(2026, 12, 20, 2, 30))

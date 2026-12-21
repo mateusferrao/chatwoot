@@ -4,6 +4,7 @@
 #
 #  id                 :bigint           not null, primary key
 #  display_name       :string           not null
+#  draft              :boolean          default(FALSE), not null
 #  greeting           :text
 #  handoff_rules      :jsonb            not null
 #  instructions       :text
@@ -26,7 +27,8 @@
 #
 # The agent configuration of a team, saved from the Super Admin. Every save creates a new
 # immutable version, numbered per team, and makes it the team's active version (in the same
-# transaction). Restoring an older version creates a new one with its content, so the history
+# transaction), unless it is saved as a draft, to be tried in the playground first. Restoring an
+# older version (or a draft) creates a new one with its content and activates it, so the history
 # stays linear.
 class AutomatoAgents::AgentVersion < ApplicationRecord
   # What a version configures; restoring copies these.
@@ -50,7 +52,7 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
 
   before_validation :assign_account, on: :create
   before_create :assign_number
-  after_create :activate
+  after_create :activate, unless: :draft?
 
   def readonly?
     persisted? || super

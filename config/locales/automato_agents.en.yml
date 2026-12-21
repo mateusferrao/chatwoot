@@ -18,6 +18,9 @@ en:
       automato_agents/run:
         one: 'Agent turn'
         other: 'Agent turns'
+      automato_agents/playground_session:
+        one: 'Playground'
+        other: 'Playground'
     attributes:
       automato_agents/account_setting:
         account: 'Account'
@@ -70,6 +73,7 @@ en:
         note: 'Note'
         author: 'Author'
         created_at: 'Saved at'
+        draft: 'Save as draft (not activated; to try in the playground)'
       automato_agents/knowledge_source:
         team: 'Team'
         account: 'Account'
@@ -100,6 +104,14 @@ en:
         error_class: 'Error class'
         error_message: 'Error'
         steps: 'Steps'
+      automato_agents/playground_session:
+        id: 'ID'
+        account: 'Account'
+        team: 'Team'
+        agent_version: 'Agent version'
+        author: 'Opened by'
+        handed_off_rule: 'Handed off by'
+        created_at: 'Opened at'
     errors:
       models:
         automato_agents/team:
@@ -131,6 +143,18 @@ en:
               other_account: 'must belong to the same account as the team'
             inbox_id:
               taken: 'is already in another agent team'
+        automato_agents/run:
+          attributes:
+            base:
+              conversation_or_playground_session: 'A turn belongs to a conversation or to a playground session (exactly one)'
+        automato_agents/playground_session:
+          attributes:
+            agent_version:
+              other_team: 'must be a version of the team'
+        automato_agents/playground_message:
+          attributes:
+            base:
+              empty: 'Write a message or attach a file'
   helpers:
     label:
       automato_agents__account_setting:
@@ -153,6 +177,7 @@ en:
         note: 'Note'
         author: 'Author'
         created_at: 'Saved at'
+        draft: 'Draft'
       automato_agents__knowledge_source:
         team: 'Team'
         title: 'Title'
@@ -169,6 +194,14 @@ en:
         status: 'Status'
         duration_ms: 'Duration (ms)'
         cost_usd: 'Cost'
+      automato_agents__playground_session:
+        id: 'ID'
+        account: 'Account'
+        team: 'Team'
+        agent_version: 'Agent version'
+        author: 'Opened by'
+        handed_off_rule: 'Handed off by'
+        created_at: 'Opened at'
   automato_agents:
     errors:
       inbox_linked_to_another_bot: "The inbox '%{inbox}' is already linked to another bot. Remove that link before adding the inbox to an agent team."
@@ -219,6 +252,9 @@ en:
         restore_confirm: 'Create a new version with the content of this one and activate it?'
         restored: 'Version %{number} restored as version %{new_number}.'
         restore_failed: 'This version cannot be restored as it is: %{errors}. Configure a new version instead.'
+        activate_draft: 'Activate this draft'
+        activate_draft_confirm: 'Create a new version with the content of this draft and activate it?'
+        try_in_playground: 'Try in the playground'
       handoff_rules:
         enabled: 'On'
         rule_off: 'Off'
@@ -248,6 +284,7 @@ en:
         versions: 'Versions'
         knowledge: 'Knowledge base'
         runs: 'Turns'
+        playground: 'Playground'
       knowledge_sources:
         reprocess: 'Reprocess'
         reprocess_confirm: 'Extract the text again and rebuild the chunks of this source?'
@@ -268,6 +305,42 @@ en:
         from: 'From (day)'
         to: 'To (day, inclusive)'
         filter: 'Filter'
+        playground: 'Playground #%{id}'
+        origin: 'Origin'
+        all_origins: 'All origins'
+        origins:
+          conversations: 'Conversations'
+          playground: 'Playground'
+      playground_sessions:
+        title: 'Playground #%{id}'
+        new_title: 'New playground conversation'
+        choose_team: 'Continue'
+        open: 'Open conversation'
+        draft: 'draft'
+        active: 'active'
+        new_conversation: 'New conversation'
+        total_cost: 'Session cost'
+        conversation: 'Conversation'
+        empty: 'No messages yet. Write below as the customer would.'
+        roles:
+          customer: 'Customer'
+          agent: 'Agent'
+        attachment_text: 'Became text:'
+        chunks: 'Knowledge base chunks'
+        no_chunks: 'none'
+        chunk: '%{title} (score %{score})'
+        model: 'Model'
+        duration: 'Duration'
+        cost: 'Cost'
+        turn_link: 'Turn #%{id}'
+        handed_off: 'The conversation would go to: %{destination} by the rule %{rule}. Start a new conversation to keep testing.'
+        awaiting_reply: 'The agent is answering; this page reloads by itself.'
+        content: 'Message (as the customer)'
+        files: 'Attachments'
+        send: 'Send'
+        closed:
+          awaiting_reply: 'Wait for the agent to answer before sending another message.'
+          handed_off: 'This conversation was handed off and takes no more messages. Start a new conversation.'
       team_inboxes:
         none: 'No inboxes'
         empty: 'This account has no inboxes yet.'

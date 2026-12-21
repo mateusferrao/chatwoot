@@ -1,1 +1,5 @@
-<%= link_to "##{field.data.display_id}", frontend_url(field.dashboard_path), target: "_blank", rel: "noopener" %>
+<% if field.data %>
+  <%= link_to "##{field.data.display_id}", frontend_url(field.dashboard_path), target: "_blank", rel: "noopener" %>
+<% elsif field.playground_session %>
+  <%= link_to t("automato_agents.super_admin.runs.playground", id: field.playground_session.id), [namespace, field.playground_session] %>
+<% end %>

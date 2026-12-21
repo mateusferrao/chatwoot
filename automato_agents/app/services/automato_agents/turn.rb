@@ -10,10 +10,6 @@
 # any failure the customer gets the account fallback message and the conversation goes to
 # humans, so it never stays pending on the bot.
 class AutomatoAgents::Turn
-  # The agent has no tools, so one provider request answers it (see the time budget in
-  # AutomatoAgents::Llm::OpenRouterProvider).
-  MAX_TURNS = 1
-
   class BlankTextError < StandardError
   end
 
@@ -130,16 +126,12 @@ class AutomatoAgents::Turn
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     turn_context = AutomatoAgents::TurnContext.new(run: @run, setting: @setting, llm_context: llm_context, messages: messages)
     agent = turn_context.agent(search_text: input.words, use_cheaper_model: use_cheaper_model)
-    llm_calls = []
-    agent_started_at = Time.current
-    result = run_agent(llm_context, agent, input.text, turn_context.history_entries, llm_calls)
-    record_llm_calls(input.text, llm_calls, agent_started_at)
-    raise result.error if result.error
-    raise BlankTextError, 'the agent returned no text' if result.output.blank?
+    execution = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context)
+    output = execution.output(agent, input.text, turn_context.history_entries)
 
     ensure_still_served!
     # the agent text, or the message of the handoff it chose
-    turn_context.handoff.deliver(result.output) { |text| record_reply(send_text(text)) }
+    turn_context.handoff.deliver(output) { |text| record_reply(send_text(text)) }
     finish_run('succeeded')
   end
 
@@ -154,45 +146,6 @@ class AutomatoAgents::Turn
 
   def customer_input(messages)
     AutomatoAgents::Media::TurnInput.new(run: @run, setting: @setting).read(messages)
-  end
-
-  # The callback only collects in memory: ai-agents swallows callback exceptions, so the usage
-  # is persisted afterwards, where a failure reaches the fallback path.
-  def run_agent(llm_context, agent, input, history_entries, llm_calls)
-    collect_llm_call = proc do |_agent_name, called_model, response|
-      llm_calls << { model: called_model, response: response, finished_at: Time.current }
-    end
-
-    AutomatoAgents::Llm::ContextRunner.new(llm_context).run(
-      agent, input,
-      context: { conversation_history: history_entries },
-      registry: { agent.name => agent },
-      max_turns: MAX_TURNS,
-      callbacks: { llm_call_complete: [collect_llm_call] }
-    )
-  end
-
-  def record_llm_calls(input, llm_calls, started_at)
-    previous_finish = started_at
-    llm_calls.each do |call|
-      record_llm_call(input, call, previous_finish)
-      previous_finish = call[:finished_at]
-    end
-  end
-
-  def record_llm_call(input, call, previous_finish)
-    response = call[:response]
-    entry = AutomatoAgents::Usage::Recorder.record!(
-      account: @account, model: call[:model], message: response, team: @team, conversation: @conversation, run: @run
-    )
-    @run.add_step!(
-      kind: 'llm_call',
-      name: call[:model],
-      input: { text: input },
-      output: { content: response.content, input_tokens: entry.input_tokens, output_tokens: entry.output_tokens },
-      cost_usd: entry.cost_usd,
-      duration_ms: ((call[:finished_at] - previous_finish) * 1000).round
-    )
   end
 
   # The run records the error first, so it is kept when sending the fallback fails too. The

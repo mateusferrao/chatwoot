@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_21_184520) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_21_193954) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -371,6 +371,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_184520) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.jsonb "handoff_rules", default: {}, null: false
+    t.boolean "draft", default: false, null: false
     t.index ["account_id"], name: "index_automato_agents_agent_versions_on_account_id"
     t.index ["team_id", "number"], name: "index_automato_agents_agent_versions_on_team_id_and_number", unique: true
   end
@@ -427,10 +428,44 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_184520) do
     t.index ["team_id"], name: "index_automato_agents_knowledge_sources_on_team_id"
   end
 
+  create_table "automato_agents_playground_attachments", force: :cascade do |t|
+    t.bigint "playground_message_id", null: false
+    t.string "file_type", null: false
+    t.jsonb "meta", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["playground_message_id"], name: "index_automato_agents_playground_attachments_on_message_id"
+  end
+
+  create_table "automato_agents_playground_messages", force: :cascade do |t|
+    t.bigint "playground_session_id", null: false
+    t.string "role", null: false
+    t.text "content"
+    t.bigint "run_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["playground_session_id"], name: "index_automato_agents_playground_messages_on_session_id"
+    t.index ["run_id"], name: "index_automato_agents_playground_messages_on_run_id"
+  end
+
+  create_table "automato_agents_playground_sessions", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.bigint "team_id", null: false
+    t.bigint "agent_version_id"
+    t.bigint "author_id"
+    t.integer "unknown_answers_count", default: 0, null: false
+    t.string "handed_off_rule"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_automato_agents_playground_sessions_on_account_id"
+    t.index ["agent_version_id"], name: "index_automato_agents_playground_sessions_on_agent_version_id"
+    t.index ["team_id"], name: "index_automato_agents_playground_sessions_on_team_id"
+  end
+
   create_table "automato_agents_runs", force: :cascade do |t|
     t.bigint "account_id", null: false
     t.bigint "team_id", null: false
-    t.bigint "conversation_id", null: false
+    t.bigint "conversation_id"
     t.string "status", null: false
     t.bigint "trigger_message_id"
     t.datetime "started_at"
@@ -440,8 +475,10 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_184520) do
     t.decimal "cost_usd", precision: 14, scale: 8
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "playground_session_id"
     t.index ["account_id"], name: "index_automato_agents_runs_on_account_id"
     t.index ["conversation_id", "created_at"], name: "index_automato_agents_runs_on_conversation_id_and_created_at"
+    t.index ["playground_session_id"], name: "index_automato_agents_runs_on_playground_session_id"
     t.index ["team_id"], name: "index_automato_agents_runs_on_team_id"
   end
 
@@ -2069,7 +2106,14 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_184520) do
   add_foreign_key "automato_agents_knowledge_chunks", "automato_agents_teams", column: "team_id", on_delete: :cascade
   add_foreign_key "automato_agents_knowledge_sources", "accounts", on_delete: :cascade
   add_foreign_key "automato_agents_knowledge_sources", "automato_agents_teams", column: "team_id", on_delete: :cascade
+  add_foreign_key "automato_agents_playground_attachments", "automato_agents_playground_messages", column: "playground_message_id", on_delete: :cascade
+  add_foreign_key "automato_agents_playground_messages", "automato_agents_playground_sessions", column: "playground_session_id", on_delete: :cascade
+  add_foreign_key "automato_agents_playground_messages", "automato_agents_runs", column: "run_id", on_delete: :nullify
+  add_foreign_key "automato_agents_playground_sessions", "accounts", on_delete: :cascade
+  add_foreign_key "automato_agents_playground_sessions", "automato_agents_agent_versions", column: "agent_version_id", on_delete: :cascade
+  add_foreign_key "automato_agents_playground_sessions", "automato_agents_teams", column: "team_id", on_delete: :cascade
   add_foreign_key "automato_agents_runs", "accounts", on_delete: :cascade
+  add_foreign_key "automato_agents_runs", "automato_agents_playground_sessions", column: "playground_session_id", on_delete: :cascade
   add_foreign_key "automato_agents_runs", "automato_agents_teams", column: "team_id", on_delete: :cascade
   add_foreign_key "automato_agents_runs", "conversations", on_delete: :cascade
   add_foreign_key "automato_agents_steps", "automato_agents_runs", column: "run_id", on_delete: :cascade

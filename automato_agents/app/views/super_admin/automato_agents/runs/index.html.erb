@@ -23,6 +23,12 @@
                    class: ui(:select), aria: { label: t("activerecord.attributes.automato_agents/run.status") } %>
   </div>
   <div class="min-w-40">
+    <%= select_tag :origin,
+                   options_for_select(SuperAdmin::AutomatoAgents::RunsController::ORIGINS.map { |origin| [t("automato_agents.super_admin.runs.origins.#{origin}"), origin] }, params[:origin]),
+                   include_blank: t("automato_agents.super_admin.runs.all_origins"),
+                   class: ui(:select), aria: { label: t("automato_agents.super_admin.runs.origin") } %>
+  </div>
+  <div class="min-w-40">
     <%= date_field_tag :from, params[:from], class: ui(:input), aria: { label: t("automato_agents.super_admin.runs.from") }, title: t("automato_agents.super_admin.runs.from") %>
   </div>
   <div class="min-w-40">
