@@ -44,7 +44,12 @@ class AutomatoAgents::KnowledgeSource < ApplicationRecord
   validates :kind, inclusion: { in: KINDS }
   validates :status, inclusion: { in: STATUSES }
   validates :title, presence: true
+  # FAQ answers keep the 20,000 characters ApplicationRecord gives every text column; a longer
+  # text belongs in a file.
   validates :answer, presence: true, if: :faq?
+  # Its own length validator lifts the 20,000 characters ApplicationRecord gives text columns.
+  validates :extracted_text, length: { maximum: AutomatoAgents::Knowledge::Extractor::MAX_SOURCE_CHARS }
+  validate :no_file_in_faq, if: :faq?
   validate :team_of_account
   # Checked when the file is given, so lowering the account limit later does not invalidate the
   # sources already ingested.
@@ -107,6 +112,10 @@ class AutomatoAgents::KnowledgeSource < ApplicationRecord
     return if team.nil? || team.account_id == account_id
 
     errors.add(:team, :other_account)
+  end
+
+  def no_file_in_faq
+    errors.add(:file, :not_allowed_in_faq) if file.attached?
   end
 
   def supported_file

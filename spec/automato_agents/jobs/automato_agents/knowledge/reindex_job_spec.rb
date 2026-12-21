@@ -4,6 +4,22 @@ RSpec.describe AutomatoAgents::Knowledge::ReindexJob do
   let(:account) { create(:account) }
   let(:team) { create(:automato_agents_team, account: account) }
 
+  it 'runs on the low queue of the main Sidekiq' do
+    expect(described_class.new.queue_name).to eq('low')
+  end
+
+  it 'reindexes a source with a long extracted text without loading it' do
+    source = create(:automato_agents_knowledge_source, team: team)
+    source.update!(status: 'ready', extracted_text: 'a' * 30_000)
+    queries = []
+    callback = ->(*, payload) { queries << payload[:sql] }
+
+    ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') { described_class.perform_now(account.id) }
+
+    expect(source.reload.status).to eq('pending')
+    expect(queries.grep(/automato_agents_knowledge_sources/).grep(/extracted_text|automato_agents_knowledge_sources"\.\*/)).to eq([])
+  end
+
   it 'puts every source of the account back to pending and enqueues it, in batches, reusing the extracted text' do
     stub_const("#{described_class}::BATCH_SIZE", 2)
     sources = create_list(:automato_agents_knowledge_source, 3, team: team)

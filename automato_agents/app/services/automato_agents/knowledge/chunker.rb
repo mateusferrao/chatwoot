@@ -56,15 +56,16 @@ class AutomatoAgents::Knowledge::Chunker
     end
   end
 
-  # [heading, rows] of each sheet: the heading is the title line and the header line.
+  # [heading, rows] of each sheet: the heading is the title line and the header line. Media::XlsxText
+  # puts a blank line before each sheet title and never writes a blank row, so a row whose first
+  # cell starts with "Planilha: " is still a row.
   def sheets
-    @text.split("\n").reject(&:blank?).each_with_object([]) do |line, sheets|
-      if line.start_with?(SHEET_TITLE)
-        sheets << [line, []]
-      elsif sheets.last[0].exclude?("\n")
-        sheets.last[0] = "#{sheets.last[0]}\n#{line}"
+    @text.split(/\n[ \t]*\n/).each_with_object([]) do |block, sheets|
+      lines = block.split("\n").reject(&:blank?)
+      if sheets.empty? || lines.first&.start_with?(SHEET_TITLE)
+        sheets << [lines.first(2).join("\n"), lines.drop(2)]
       else
-        sheets.last[1] << line
+        sheets.last[1].concat(lines)
       end
     end
   end

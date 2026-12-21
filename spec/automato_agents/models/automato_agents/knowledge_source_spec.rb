@@ -70,6 +70,30 @@ RSpec.describe AutomatoAgents::KnowledgeSource do
       expect(file_source(content: 'a' * 1.megabyte)).to be_valid
     end
 
+    it 'rejects a file in a FAQ' do
+      source = build(:automato_agents_knowledge_source, team: team, kind: 'faq')
+      source.file.attach(io: StringIO.new('texto'), filename: 'faq.txt', content_type: 'text/plain')
+
+      expect(source).not_to be_valid
+      expect(source.errors.details[:file]).to include(error: :not_allowed_in_faq)
+    end
+
+    it 'keeps an extracted text of up to MAX_SOURCE_CHARS, beyond the 20,000 characters of other text columns' do
+      source = create(:automato_agents_knowledge_source, team: team)
+      max_chars = AutomatoAgents::Knowledge::Extractor::MAX_SOURCE_CHARS
+
+      expect(source.update(status: 'ready', extracted_text: 'a' * 30_000)).to be(true)
+      expect(source.update(title: 'Nova pergunta?')).to be(true)
+      source.extracted_text = 'a' * (max_chars + 1)
+      expect(source).not_to be_valid
+      expect(source.errors.attribute_names).to eq([:extracted_text])
+    end
+
+    it 'keeps FAQ answers at the 20,000 characters of the text columns' do
+      expect(build(:automato_agents_knowledge_source, team: team, answer: 'a' * 20_000)).to be_valid
+      expect(build(:automato_agents_knowledge_source, team: team, answer: 'a' * 20_001)).not_to be_valid
+    end
+
     it 'keeps an ingested source valid when the account limit is lowered later' do
       source = file_source(content: 'a' * 2.megabytes).tap(&:save!)
       create(:automato_agents_account_setting, account: account, knowledge_max_file_mb: 1)
@@ -117,9 +141,9 @@ RSpec.describe AutomatoAgents::KnowledgeSource do
       expect(source.reload).to have_attributes(status: 'ready', chunks_count: 1, extracted_text: 'Limpeza de pele: R$ 180')
     end
 
-    it 'reprocesses on request' do
+    it 'reprocesses on request, also a source with a long extracted text' do
       source = create(:automato_agents_knowledge_source, team: team)
-      source.update!(status: 'ready')
+      source.update!(status: 'ready', extracted_text: 'a' * 30_000)
 
       expect { source.reprocess! }.to have_enqueued_job(AutomatoAgents::Knowledge::IngestJob).with(source.id)
       expect(source.reload.status).to eq('pending')

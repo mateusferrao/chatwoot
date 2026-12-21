@@ -93,6 +93,7 @@ en:
             team:
               other_account: 'must belong to the account of the source'
             file:
+              not_allowed_in_faq: 'is not used by a FAQ: remove it or pick the File kind'
               unsupported_type: 'must be a PDF, DOCX, XLSX, TXT or CSV file'
               too_large: 'must be at most %{max_mb} MB'
         automato_agents/team_inbox:
@@ -168,6 +169,7 @@ en:
         reprocess_confirm: 'Extract the text again and rebuild the chunks of this source?'
         reprocessing: 'Reprocessing: the source will be ready in a few moments.'
         no_file: 'No file'
+        stuck: 'Interrupted: still processing after %{minutes} minutes (the worker probably restarted). Click Reprocess to try again.'
         file_hint: 'PDF (read with OCR), DOCX, XLSX, TXT or CSV, up to the account limit. A FAQ needs no file.'
       team_inboxes:
         none: 'No inboxes'

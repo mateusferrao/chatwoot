@@ -27,6 +27,33 @@ RSpec.describe AutomatoAgents::ReconcileJob do
     expect(described_class.new.queue_name).to eq('scheduled_jobs')
   end
 
+  describe 'stuck knowledge sources' do
+    def source_with(status:, updated_at:)
+      travel_to(updated_at) { create(:automato_agents_knowledge_source, team: team).tap { |source| source.update!(status: status) } }
+    end
+
+    it 'fails a source processing for longer than the limit, telling the operator to reprocess it' do
+      stuck = source_with(status: 'processing', updated_at: 16.minutes.ago)
+      running = source_with(status: 'processing', updated_at: 14.minutes.ago)
+      queued = source_with(status: 'pending', updated_at: 1.hour.ago)
+
+      described_class.perform_now
+
+      expect(stuck.reload.status).to eq('failed')
+      expect(stuck.error_message).to include('Reprocess')
+      expect([running.reload.status, queued.reload.status]).to eq(%w[processing pending])
+    end
+
+    it 'fails only a bounded batch of stuck sources a run' do
+      stub_const("#{described_class}::STUCK_SOURCES_PER_RUN", 2)
+      sources = Array.new(3) { source_with(status: 'processing', updated_at: 1.hour.ago) }
+
+      described_class.perform_now
+
+      expect(sources.map { |source| source.reload.status }.tally).to eq('failed' => 2, 'processing' => 1)
+    end
+  end
+
   describe 'stalled conversations' do
     it 'hands off a conversation whose customer waited too long without an answer, with the fallback message' do
       expect(conversation).to have_attributes(status: 'pending', assignee_agent_bot_id: agent_bot.id)

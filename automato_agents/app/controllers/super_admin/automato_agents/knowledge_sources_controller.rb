@@ -16,9 +16,11 @@ class SuperAdmin::AutomatoAgents::KnowledgeSourcesController < SuperAdmin::Autom
 
   private
 
-  # index?team_id= lists the sources of one team
+  # index?team_id= lists the sources of one team. The list leaves out the extracted texts (up to
+  # 1M characters each), which only the source page shows.
   def scoped_resource
     sources = resource_class.includes(:team)
+    sources = sources.select(resource_class.column_names - ['extracted_text']) if action_name == 'index'
     params[:team_id].present? ? sources.where(team_id: params[:team_id]) : sources
   end
 end

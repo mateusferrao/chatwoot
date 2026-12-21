@@ -8,9 +8,16 @@
 #   kept.
 # - Errors are reported and end the job: no retry (Reprocess, in the Super Admin, runs it again).
 # - A source deleted meanwhile ends the job silently. A source edited meanwhile (title, answer or
-#   file) gives way to the job its edit enqueued.
+#   file), or whose account changed its embedding model meanwhile, gives way to the job the change
+#   enqueued.
+#
+# Runs on the low queue of the main Sidekiq, not on automato_agents: the main Sidekiq takes its
+# queues in strict order and the turns run in the chatwoot-agents service, so a long OCR or a
+# reindex of a whole base never delays an answer. A deploy that stops the main Sidekiq while an
+# OCR runs (its shutdown timeout is 25 s) either puts the job back on the queue (it runs again,
+# paying the OCR again) or loses it; AutomatoAgents::ReconcileJob fails a source left processing.
 class AutomatoAgents::Knowledge::IngestJob < ApplicationJob
-  queue_as :automato_agents
+  queue_as :low
 
   INSERT_BATCH_SIZE = 500
   MAX_ERROR_MESSAGE_CHARS = 500
@@ -43,7 +50,7 @@ class AutomatoAgents::Knowledge::IngestJob < ApplicationJob
   def replace_chunks(text, contents, vectors, model)
     AutomatoAgents::KnowledgeSource.transaction do
       @source.lock!
-      next unless current?
+      next unless current? && account_model?(model)
 
       AutomatoAgents::KnowledgeChunk.where(knowledge_source_id: @source.id).delete_all
       rows = chunk_rows(contents, vectors, model)
@@ -64,6 +71,11 @@ class AutomatoAgents::Knowledge::IngestJob < ApplicationJob
   # Not edited since this job started (the edit enqueued a newer job).
   def current?
     @source.ingestion_input == @input
+  end
+
+  # The account still embeds with this model (a change enqueued a reindex with the new one).
+  def account_model?(model)
+    AutomatoAgents::AccountSetting.for(@source.account).embedding_model == model
   end
 
   def fail_ingestion(error)

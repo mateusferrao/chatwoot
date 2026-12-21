@@ -58,7 +58,8 @@ RSpec.describe AutomatoAgents::Knowledge::Chunker do
 
   it 'repeats the sheet name and header at the start of every chunk of a sheet, without overlap' do
     rows = Array.new(60) { |index| "Procedimento #{index} | #{1_000 + index} | Duração de #{index} minutos" }
-    text = "Planilha: Preços\nProcedimento | Preço | Observação\n#{rows.join("\n")}\nPlanilha: Horários\nDia | Abre\nSábado | 9h"
+    # as Media::XlsxText writes it: a blank line before each sheet but the first
+    text = "Planilha: Preços\nProcedimento | Preço | Observação\n#{rows.join("\n")}\n\nPlanilha: Horários\nDia | Abre\nSábado | 9h"
 
     result = chunks(text, spreadsheet: true)
 
@@ -68,6 +69,20 @@ RSpec.describe AutomatoAgents::Knowledge::Chunker do
     expect(result).to all(satisfy { |chunk| chunk.length <= described_class::MAX_CHARS })
     body_rows = price_chunks.flat_map { |chunk| chunk.split("\n").drop(2) }
     expect(body_rows).to eq(rows)
+  end
+
+  it 'takes as a sheet only a title after a blank line, not a cell that starts like one' do
+    text = "Planilha: Clientes\nNome | Obs\nAna | ok\nPlanilha: falsa | x\nBia | ok\n\nPlanilha: Horários\nDia | Abre\nSábado | 9h"
+
+    expect(chunks(text, spreadsheet: true)).to eq(
+      ["Planilha: Clientes\nNome | Obs\nAna | ok\nPlanilha: falsa | x\nBia | ok", "Planilha: Horários\nDia | Abre\nSábado | 9h"]
+    )
+  end
+
+  it 'does not look for sheets in a text that is not a spreadsheet' do
+    text = "Planilha: preços do mês\nBotox | 1200\n\nPlanilha: horários\nSábado | 9h"
+
+    expect(chunks(text)).to eq([text])
   end
 
   it 'chunks a spreadsheet text without a sheet title as plain text' do

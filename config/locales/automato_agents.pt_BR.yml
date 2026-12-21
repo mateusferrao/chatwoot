@@ -93,6 +93,7 @@ pt_BR:
             team:
               other_account: 'precisa ser da conta da fonte'
             file:
+              not_allowed_in_faq: 'não é usado num FAQ: remova-o ou escolha o tipo Arquivo'
               unsupported_type: 'precisa ser um arquivo PDF, DOCX, XLSX, TXT ou CSV'
               too_large: 'precisa ter no máximo %{max_mb} MB'
         automato_agents/team_inbox:
@@ -168,6 +169,7 @@ pt_BR:
         reprocess_confirm: 'Extrair o texto de novo e refazer os trechos desta fonte?'
         reprocessing: 'Reprocessando: a fonte fica pronta em instantes.'
         no_file: 'Nenhum arquivo'
+        stuck: 'Interrompida: ainda processando depois de %{minutes} minutos (o serviço provavelmente reiniciou). Clique em Reprocessar para tentar de novo.'
         file_hint: 'PDF (lido com OCR), DOCX, XLSX, TXT ou CSV, até o limite da conta. FAQ não precisa de arquivo.'
       team_inboxes:
         none: 'Nenhuma caixa de entrada'

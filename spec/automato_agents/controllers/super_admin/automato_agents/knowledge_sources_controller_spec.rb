@@ -62,6 +62,40 @@ RSpec.describe 'Super Admin automato agents knowledge sources', type: :request d
       expect(response.body).not_to include('fim')
     end
 
+    it 'lists the sources without reading their extracted text' do
+      source = create(:automato_agents_knowledge_source, team: team, title: 'Manual')
+      source.update!(status: 'ready', extracted_text: 'a' * 30_000)
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] }
+
+      ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
+        get '/super_admin/automato_agents/knowledge_sources'
+      end
+
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include('Manual')
+      expect(queries.grep(/FROM "automato_agents_knowledge_sources"/).grep(/extracted_text|automato_agents_knowledge_sources"\.\*/)).to eq([])
+    end
+
+    it 'edits a source with a long extracted text' do
+      source = create(:automato_agents_knowledge_source, team: team)
+      source.update!(status: 'ready', extracted_text: 'a' * 30_000)
+
+      patch "/super_admin/automato_agents/knowledge_sources/#{source.id}",
+            params: { automato_agents_knowledge_source: { title: 'Vocês abrem domingo?' } }
+
+      expect(response).to redirect_to("/super_admin/automato_agents/knowledge_sources/#{source.id}")
+      expect(source.reload).to have_attributes(title: 'Vocês abrem domingo?', status: 'pending')
+    end
+
+    it 'rejects a file in a FAQ on the form' do
+      create_source(team_id: team.id, kind: 'faq', title: 'Pergunta', answer: 'Resposta',
+                    file: upload('texto', filename: 'faq.txt', content_type: 'text/plain'))
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(AutomatoAgents::KnowledgeSource.count).to eq(0)
+    end
+
     it 'links the team page to its knowledge base' do
       get "/super_admin/automato_agents/teams/#{team.id}"
 

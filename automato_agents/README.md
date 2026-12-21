@@ -25,6 +25,7 @@ Roda a cada 2 min, agendado pelo sidekiq-cron numa fila do Sidekiq **principal**
 
 - **Run abandonado:** um run `running` há mais de 10 min (worker morto no meio do turno) fecha como `failed`, com `error_class` `Abandoned`.
 - **Conversa parada:** uma conversa `pending` no bot de uma equipe (ligada ou não), cuja mensagem mais antiga do cliente sem resposta passou de 5 min, recebe a mensagem de falha da conta e vai para humanos (`bot_handoff!`). Isso cobre o turno perdido por serviço parado, OOM ou retries esgotados.
+- **Fonte da base presa:** uma fonte de conhecimento `processing` há mais de 15 min (ingestão perdida num deploy ou num worker morto) vira `failed`, com a mensagem "Interrompida… Clique em Reprocessar". No máximo 100 por execução.
 
 ## Porta Media: anexos viram texto
 
@@ -98,20 +99,21 @@ Cada equipe tem a sua base (`AutomatoAgents::KnowledgeSource`, com `team_id` e `
 
 **Fontes:**
 - **Arquivo** (Active Storage): PDF, DOCX, XLSX, TXT ou CSV, reconhecido pelo content type ou pela extensão (como na porta Media), até `knowledge_max_file_mb`. Outros tipos são recusados no formulário.
-- **FAQ:** título (a pergunta) e resposta, que vira o texto `Pergunta: <título>\nResposta: <resposta>`.
+- **FAQ:** título (a pergunta) e resposta (até 20 mil caracteres, o limite das colunas de texto do `ApplicationRecord`; texto maior vai como arquivo), que vira o texto `Pergunta: <título>\nResposta: <resposta>`. Um FAQ não aceita arquivo.
 
-**Ingestão** (`AutomatoAgents::Knowledge::IngestJob`, fila `automato_agents`), enfileirada ao criar a fonte e quando o título, a resposta ou o arquivo mudam:
+**Ingestão** (`AutomatoAgents::Knowledge::IngestJob`, fila `low` do Sidekiq **principal**, ver *Onde roda* abaixo), enfileirada ao criar a fonte e quando o título, a resposta ou o arquivo mudam:
 1. **Extrai o texto** (`Knowledge::Extractor`), até 1 milhão de caracteres (o resto é cortado e registrado no log):
    - TXT/CSV: lido direto, sem IA, com o mesmo fallback Windows-1252 da porta Media (`Media::PlainText`, compartilhado);
+   - O `extracted_text` guarda até 1 milhão de caracteres (validação própria, que tira a coluna do limite de 20 mil do `ApplicationRecord`).
    - DOCX/XLSX: `Media::DocxText`/`Media::XlsxText`, sem IA, com os mesmos limites do `Media::OfficePackage` (15 MB descompactados, 1.000 entradas, 50 abas, 30 colunas);
    - PDF: plugin `file-parser` do OpenRouter com o leitor `knowledge_pdf_engine`. O texto inteiro vem na anotação do arquivo (`choices[0].message.annotations[].file.content[]`), não na resposta do modelo de mídia, que fica limitada a 16 tokens. O invólucro `<file name="...">` é removido. Sem anotação ou com texto vazio, a fonte falha.
-2. **Divide em trechos** (`Knowledge::Chunker`): até 1.200 caracteres, cortando entre parágrafos, senão entre linhas, senão entre palavras (só uma palavra maior que um trecho é cortada no meio). Cada trecho começa com os ~200 últimos caracteres do anterior (a partir de um limite de palavra). Em planilhas, a linha `Planilha: <nome>` e o cabeçalho se repetem no início de cada trecho da aba, e as linhas nunca são cortadas entre trechos, então não há sobreposição (ela só repetiria linhas). No máximo 2.000 trechos por fonte.
+2. **Divide em trechos** (`Knowledge::Chunker`): até 1.200 caracteres, cortando entre parágrafos, senão entre linhas, senão entre palavras (só uma palavra maior que um trecho é cortada no meio). Cada trecho começa com os ~200 últimos caracteres do anterior (a partir de um limite de palavra). Em planilhas (só fontes XLSX; em TXT, DOCX e PDF uma linha `Planilha:` é texto comum), a linha `Planilha: <nome>` e o cabeçalho se repetem no início de cada trecho da aba (uma aba começa depois de uma linha em branco, como o `Media::XlsxText` escreve; uma linha cuja primeira célula começa com "Planilha: " continua sendo linha), e as linhas nunca são cortadas entre trechos, então não há sobreposição (ela só repetiria linhas). No máximo 2.000 trechos por fonte.
 3. **Gera os embeddings** (`Knowledge::Embedder`) com o `embedding_model` da conta, em lotes de 64 trechos por chamada, pedindo 1.536 dimensões. O texto enviado é o título da fonte + o trecho (contexto); o `content` gravado é só o trecho.
 4. **Troca os trechos** (`AutomatoAgents::KnowledgeChunk`: `content`, `position`, `embedding vector(1536)` e `embedding_model`) numa transação, com a fonte travada (dois reprocessamentos não misturam trechos), e marca a fonte `ready` com `chunks_count`, `embedding_model` e `processed_at`.
 
 - **Status:** `pending` (na fila), `processing`, `ready` ou `failed`. A página da fonte mostra o status, o erro, os trechos, o modelo, a data e os primeiros 5.000 caracteres do texto extraído.
 - **Falha:** qualquer erro marca a fonte `failed` com a classe e a mensagem do erro, é reportado ao `ChatwootExceptionTracker` e **mantém os trechos anteriores**. Não há retry: *Reprocessar* roda de novo, extraindo o texto outra vez.
-- **Fonte apagada no meio** da ingestão: o job sai em silêncio. **Fonte editada no meio:** o job em andamento desiste e o enfileirado pela edição vale.
+- **Fonte apagada no meio** da ingestão: o job sai em silêncio. **Fonte editada no meio**, ou **modelo de embedding da conta trocado no meio:** o job em andamento desiste e vale o enfileirado pela mudança (a edição ou a reindexação).
 - **Índices** (para a busca da 1.6): HNSW em `embedding` (`vector_cosine_ops`) e GIN de full-text em português (`to_tsvector('portuguese', content)`).
 - **Apagar:** a fonte vai com os trechos e o arquivo. Uma equipe apagada (só a que nunca rodou) leva a sua base.
 
@@ -120,10 +122,18 @@ Cada equipe tem a sua base (`AutomatoAgents::KnowledgeSource`, com `team_id` e `
 - `knowledge_pdf_engine`: `mistral-ocr` (padrão, lê PDF escaneado) ou `cloudflare-ai` (grátis, sem OCR). `native` não serve: não devolve a anotação com o texto;
 - `knowledge_max_file_mb`: de 1 a 20 MB, padrão 20.
 
-**Reindexação:** trocar o `embedding_model` da conta enfileira o `Knowledge::ReindexJob`, que volta todas as fontes da conta a `pending` e as enfileira em lotes de 100, **reaproveitando o texto extraído** (sem pagar o OCR de novo). Vetores de modelos diferentes não se comparam, então a base inteira é refeita.
+**Reindexação:** trocar o `embedding_model` da conta enfileira o `Knowledge::ReindexJob`, que volta todas as fontes da conta a `pending` (por id, sem carregar os textos) e as enfileira em lotes de 100, **reaproveitando o texto extraído** (sem pagar o OCR de novo). Vetores de modelos diferentes não se comparam, então a base inteira é refeita. **Risco aceito:** uma fonte que nunca teve texto (por exemplo, um PDF que falhou sem anotação) é extraída de novo, pagando o OCR outra vez, a cada troca de modelo.
 
 **Custos** (todos no ledger, com a equipe):
 - OCR do PDF: `kind` `ocr`, com o `usage.cost` informado (já inclui a taxa do OCR: ~US$ 2 por mil páginas na Mistral; US$ 0,004 por um PDF escaneado de 2 páginas no spike);
 - embeddings: `kind` `embedding`, um registro por chamada (US$ 0,02 por milhão de tokens no `text-embedding-3-small`: uma fonte de 1 milhão de caracteres custa menos de US$ 0,01).
 
-**Tempo:** a ingestão roda fora dos turnos, mas na mesma fila `automato_agents` (serviço `chatwoot-agents`), ocupando uma das threads enquanto espera. A leitura de PDF tem timeout de 180 s e nenhum retry (o OCR já cobrado não é pago duas vezes); cada chamada de embedding, 60 s e um retry (`OpenRouterProvider#knowledge_pdf_context` e `#embedding_context`).
+**Onde roda:** `IngestJob` e `ReindexJob` vão para a fila `low` do Sidekiq principal (`chatwoot-sidekiq`, `config/sidekiq.yml`), não para a `automato_agents` do `chatwoot-agents`. Os turnos ficam sozinhos no `chatwoot-agents`, então um OCR longo ou a reindexação de uma base inteira nunca atrasa uma resposta. O Sidekiq principal pega as filas em ordem estrita: a ingestão só roda quando as filas acima (`critical` … `action_mailbox_routing`) estão vazias.
+- **Pré-requisito de deploy:** o `chatwoot-sidekiq` precisa da variável `AUTOMATO_AGENTS_OPENROUTER_API_KEY`. Sem ela, toda fonte falha com `AutomatoAgents::Llm::MissingApiKeyError` (FAQ, TXT, DOCX e XLSX também, por causa dos embeddings).
+- **Filas abaixo de `low`:** enquanto houver ingestões na fila `low`, as filas de baixo (`scheduled_jobs`, onde roda o `ReconcileJob`, `housekeeping`, `purgable`…) esperam. Uma reindexação de base grande pode atrasar esses jobs por alguns minutos.
+- **Deploy no meio de um OCR:** o Sidekiq principal espera 25 s ao parar (`timeout`). Um job interrompido volta para a fila e roda de novo, pagando o OCR outra vez, ou se perde (processo morto). Nesse caso a fonte fica `processing` até o `ReconcileJob` marcá-la `failed` (15 min), e o operador clica em *Reprocessar*.
+- **Tempos:** a leitura de PDF tem timeout de 180 s e nenhum retry (o OCR já cobrado não é pago duas vezes); cada chamada de embedding, 60 s e um retry (`OpenRouterProvider#knowledge_pdf_context` e `#embedding_context`).
+
+**Riscos aceitos:**
+- **Conta apagada:** a exclusão de conta é do upstream (`Account#destroy`) e não conhece a base. As fontes e os trechos saem por cascade no banco, mas os anexos, blobs e arquivos do Active Storage ficam no storage. São documentos do cliente retidos depois da exclusão da conta, o que pesa na **LGPD**. Até haver uma limpeza (job ou passo no fluxo de exclusão), apague as fontes da conta pelo Super Admin antes de excluir a conta.
+- **Reindexação de fontes sem texto** paga a extração de novo (ver *Reindexação*).
