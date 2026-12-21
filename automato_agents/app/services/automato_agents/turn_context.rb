@@ -1,7 +1,9 @@
-# What the agent sees in a turn: the team agent (Agents::Builder) with the conversation summary in
-# its instructions, and the public messages before the ones it answers as history
+# What the agent sees in a turn: the team agent (Agents::Builder) with the knowledge base chunks
+# found for the customer text (Knowledge::Search) and the conversation summary in its
+# instructions, and the public messages before the ones it answers as history
 # (Chatwoot::ConversationHistory), within the account history limit. Bringing the summary up to
-# date is an AI call of its own, with the account cheaper model, recorded in the run.
+# date is an AI call of its own, with the account cheaper model, recorded in the run; so is the
+# embedding of the knowledge search.
 class AutomatoAgents::TurnContext
   # messages: the unanswered customer messages the turn answers, oldest first
   def initialize(run:, setting:, llm_context:, messages:)
@@ -11,12 +13,15 @@ class AutomatoAgents::TurnContext
     @messages = messages
   end
 
-  def agent(use_cheaper_model:)
+  # search_text: the customer's own words in the messages it answers (Media::TurnInput::Input#words),
+  # which the knowledge base is searched with.
+  def agent(search_text:, use_cheaper_model:)
+    knowledge = AutomatoAgents::Knowledge::Search.new(run: @run, setting: @setting)
+                                                 .chunks_for(search_text, previous_text: history.last_customer_words)
     summary = AutomatoAgents::Conversations::Summarizer.new(run: @run, llm_context: @llm_context, model: @setting.cheaper_model)
                                                        .summarize(conversation_state, history)
-    AutomatoAgents::Agents::Builder.build(
-      run: @run, setting: @setting, use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary
-    )
+    AutomatoAgents::Agents::Builder.for(run: @run, setting: @setting)
+                                   .build(use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary, knowledge: knowledge)
   end
 
   # The conversation_history of the run.

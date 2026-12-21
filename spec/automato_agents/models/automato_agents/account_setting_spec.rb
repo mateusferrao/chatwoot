@@ -235,6 +235,48 @@ RSpec.describe AutomatoAgents::AccountSetting do
     end
   end
 
+  describe 'knowledge search' do
+    let(:setting) { create(:automato_agents_account_setting, account: account) }
+
+    it 'uses 5 chunks, a 0.3 cosine similarity and the "confirm with the team" guide by default' do
+      expect(described_class.for(account)).to have_attributes(
+        knowledge_top_k: 5, knowledge_min_similarity: BigDecimal('0.3'),
+        unknown_answer_guide: 'Diga que vai confirmar com a equipe e siga entendendo a necessidade do cliente.'
+      )
+    end
+
+    it 'accepts from 1 to 10 whole chunks' do
+      [1, 10].each do |value|
+        setting.knowledge_top_k = value
+        expect(setting).to be_valid
+      end
+
+      [0, 11, 2.5, nil].each do |value|
+        setting.knowledge_top_k = value
+        expect(setting).not_to be_valid
+      end
+    end
+
+    it 'accepts a minimum similarity from 0 to 1' do
+      %w[0 0.45 1].each do |value|
+        setting.knowledge_min_similarity = value
+        expect(setting).to be_valid
+      end
+
+      ['-0.1', '1.01', '', 'alta'].each do |value|
+        setting.knowledge_min_similarity = value
+        expect(setting).not_to be_valid
+      end
+    end
+
+    it 'requires the unknown answer guide' do
+      setting.unknown_answer_guide = ' '
+
+      expect(setting).not_to be_valid
+      expect(setting.errors.attribute_names).to eq([:unknown_answer_guide])
+    end
+  end
+
   describe 'account deletion' do
     it 'removes the setting when the account is destroyed' do
       create(:automato_agents_account_setting, account: account)

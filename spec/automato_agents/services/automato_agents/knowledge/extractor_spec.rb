@@ -45,6 +45,12 @@ RSpec.describe AutomatoAgents::Knowledge::Extractor do
       expect(Rails.logger).to have_received(:warn).with(/knowledge source=#{source.id} text cut at 10 characters/)
     end
 
+    it 'keeps lines that look like PDF page markers or images: only the PDF OCR text is cleaned' do
+      source = file_source("Turmas\n1/7\n![foto](foto.png)", filename: 'turmas.txt', content_type: 'text/plain')
+
+      expect(extract(source)).to eq("Turmas\n1/7\n![foto](foto.png)")
+    end
+
     it 'fails an empty file' do
       source = file_source("  \n ", filename: 'vazio.txt', content_type: 'text/plain')
 
@@ -126,6 +132,36 @@ RSpec.describe AutomatoAgents::Knowledge::Extractor do
       extract(source)
 
       expect(request_body['plugins']).to eq([{ 'id' => 'file-parser', 'pdf' => { 'engine' => 'cloudflare-ai' } }])
+    end
+
+    it 'drops the page markers and image references the OCR leaves in the text, keeping the tables' do
+      ocr_text = Rails.root.join('spec/fixtures/files/automato_agents/knowledge_pdf_ocr.md').read
+      wrapped = "<file name=\"manual.pdf\">\n#{ocr_text}</file>"
+      stub_completion([{ type: 'file', file: { name: 'manual.pdf', content: [{ type: 'text', text: wrapped }] } }])
+
+      text = extract(source)
+
+      expect(text.lines(chomp: true)).not_to include('1/7', '6 / 7', '7/7')
+      expect(text).not_to include('![img-', 'img-0.jpeg', "\n\n\n")
+      expect(text).to start_with('# Filtro inicial com IA no atendimento')
+      expect(text).to include("| --- | --- | --- | --- |\n| 1. Acesso |", 'prazo de 7 dias', "cancelamento e reembolso |\n\n## Categorias")
+      expect(text).to end_with('por causa do prazo de 7 dias.')
+    end
+
+    def ocr_returns(text)
+      stub_completion([{ type: 'file', file: { name: 'manual.pdf', content: [{ type: 'text', text: text }] } }])
+    end
+
+    it 'keeps lines that are not part of a page sequence: a lone date or dose, a fraction in a sentence' do
+      ocr_returns("Atendimento 24/7 pelo WhatsApp.\n22/09\n09/12\nDose:\n1/2\n3/7 das turmas lotaram\n\n1/7")
+
+      expect(extract(source)).to eq("Atendimento 24/7 pelo WhatsApp.\n22/09\n09/12\nDose:\n1/2\n3/7 das turmas lotaram\n\n1/7")
+    end
+
+    it 'drops a page sequence, also with Windows line breaks, keeping a lone line with another total' do
+      ocr_returns("Preços\r\n\r\n1/7\r\nPrazos\r\n2 / 7\r\nAula 1/2\r\n1/2\r\n\r\n4/7\r\nFim")
+
+      expect(extract(source)).to eq("Preços\n\nPrazos\nAula 1/2\n1/2\n\nFim")
     end
 
     it 'fails a PDF without annotation, after recording the paid call' do

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_21_131615) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_21_154905) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -349,6 +349,9 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_131615) do
     t.string "embedding_model", default: "openai/text-embedding-3-small", null: false
     t.string "knowledge_pdf_engine", default: "mistral-ocr", null: false
     t.integer "knowledge_max_file_mb", default: 20, null: false
+    t.integer "knowledge_top_k", default: 5, null: false
+    t.decimal "knowledge_min_similarity", precision: 3, scale: 2, default: "0.3", null: false
+    t.text "unknown_answer_guide", default: "Diga que vai confirmar com a equipe e siga entendendo a necessidade do cliente.", null: false
     t.index ["account_id"], name: "index_automato_agents_account_settings_on_account_id", unique: true
   end
 

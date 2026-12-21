@@ -40,4 +40,11 @@ RSpec.describe AutomatoAgents::Media::MessageText do
     expect(text).not_to be_readable
     expect(text.to_s).to eq('[O cliente enviou um áudio que não consigo abrir]')
   end
+
+  it 'gives the words with the caption last, so a long attachment cannot push the question out of the search' do
+    message.update!(content: 'Qual o valor da parcela?')
+    attach(:audio, meta: { 'transcribed_text' => 'Texto longo do anexo' })
+
+    expect(described_class.stored(message.reload).words).to eq("Texto longo do anexo\nQual o valor da parcela?")
+  end
 end

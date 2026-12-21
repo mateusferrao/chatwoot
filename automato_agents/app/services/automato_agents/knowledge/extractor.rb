@@ -5,7 +5,9 @@
 #   Media::OfficePackage;
 # - PDF: read by the OpenRouter file-parser plugin with the account knowledge_pdf_engine (OCR).
 #   The text comes whole in the file annotation of the response, not in the model answer, so the
-#   answer is capped at a few tokens; the call goes to the ledger (kind ocr), with the team.
+#   answer is capped at a few tokens; the call goes to the ledger (kind ocr), with the team. The
+#   OCR markdown loses its page markers ("1/7", "6 / 7": lines of a page sequence) and image
+#   references ("![img-0.jpeg](img-0.jpeg)"), which only add noise to the chunks.
 # Text past MAX_SOURCE_CHARS is cut, and the cut is logged.
 class AutomatoAgents::Knowledge::Extractor
   MAX_SOURCE_CHARS = 1_000_000
@@ -15,6 +17,11 @@ class AutomatoAgents::Knowledge::Extractor
   PDF_PROMPT = 'Responda apenas: ok.'.freeze
   # The parser wraps the text of each file in <file name="...">...</file>.
   FILE_WRAPPER = %r{\A\s*<file(?:\s[^>]*)?>\s*|\s*</file>\s*\z}
+  # A line with only "<page>/<pages>" (as the OCR writes the page footer), and a markdown image.
+  PAGE_MARKER_LINE = %r{^[ \t]*(\d{1,4})[ \t]*/[ \t]*(\d{1,4})[ \t]*$\n?}
+  # A "<page>/<pages>" line is a marker only when the same total is on this many such lines.
+  MIN_PAGE_MARKERS = 2
+  IMAGE_REFERENCE = /!\[[^\]\n]*\]\([^)\n]*\)/
 
   class EmptyTextError < StandardError
   end
@@ -61,10 +68,23 @@ class AutomatoAgents::Knowledge::Extractor
     # paid even when it brings no text
     AutomatoAgents::Usage::Recorder.record!(account: @source.account, model: setting.media_model, message: response, kind: 'ocr',
                                             team: @source.team)
-    text = annotation_text(response)
+    text = without_ocr_noise(annotation_text(response))
     raise EmptyTextError, "the PDF reader (#{setting.knowledge_pdf_engine}) returned no text" if text.blank?
 
     text
+  end
+
+  # A marker is a line of a page sequence: its total is on at least MIN_PAGE_MARKERS such lines and
+  # its page is not past it. A lone "09/12" (a date) or "1/2" (a dose) stays. Lines left blank
+  # collapse into one paragraph break.
+  def without_ocr_noise(text)
+    text = text.gsub(/\r\n?/, "\n").gsub(IMAGE_REFERENCE, '')
+    totals = text.scan(PAGE_MARKER_LINE).map { |_page, total| total.to_i }.tally
+    text = text.gsub(PAGE_MARKER_LINE) do |line|
+      page, total = Regexp.last_match.captures.map(&:to_i)
+      totals[total] >= MIN_PAGE_MARKERS && page <= total ? '' : line
+    end
+    text.gsub(/\n[ \t]*\n(?:[ \t]*\n)+/, "\n\n")
   end
 
   def pdf_chat(setting)

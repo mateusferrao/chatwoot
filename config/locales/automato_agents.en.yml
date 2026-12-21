@@ -36,6 +36,9 @@ en:
         embedding_model: 'Knowledge base embedding model (changing it reindexes the base)'
         knowledge_pdf_engine: 'Knowledge base PDF reader'
         knowledge_max_file_mb: 'Largest knowledge base file (MB)'
+        knowledge_top_k: 'Knowledge chunks per answer (1 to 10)'
+        knowledge_min_similarity: 'Minimum knowledge similarity (0 to 1)'
+        unknown_answer_guide: 'When the answer is not known (guide for the agent)'
         created_at: 'Created at'
         updated_at: 'Updated at'
       automato_agents/team:

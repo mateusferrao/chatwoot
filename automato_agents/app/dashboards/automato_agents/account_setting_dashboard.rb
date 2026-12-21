@@ -34,6 +34,9 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
       collection: AutomatoAgents::AccountSetting::KNOWLEDGE_PDF_ENGINES, i18n_scope: 'automato_agents.pdf_engines'
     ),
     knowledge_max_file_mb: Field::Number.with_options(searchable: false),
+    knowledge_top_k: Field::Number.with_options(searchable: false),
+    knowledge_min_similarity: Field::String.with_options(searchable: false),
+    unknown_answer_guide: Field::Text,
     created_at: Field::DateTime,
     updated_at: Field::DateTime
   }.freeze
@@ -67,6 +70,9 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     embedding_model
     knowledge_pdf_engine
     knowledge_max_file_mb
+    knowledge_top_k
+    knowledge_min_similarity
+    unknown_answer_guide
     created_at
     updated_at
   ].freeze
@@ -89,6 +95,9 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     embedding_model
     knowledge_pdf_engine
     knowledge_max_file_mb
+    knowledge_top_k
+    knowledge_min_similarity
+    unknown_answer_guide
   ].freeze
 
   # the account of a setting does not change

@@ -20,8 +20,13 @@ class AutomatoAgents::Llm::OpenRouterProvider
   #   so the media of a turn take at most ~20 + 60 = 80 s, whatever the number of attachments,
   #   plus reading the files from storage (local disk in production; on S3 the aws-sdk read
   #   timeout adds up to 60 s for the one file being read).
-  # Together, ~250 s in the very worst case (~310 s with a stalled S3 read), under the lock. Caveat: the read timeout restarts
-  # on every chunk read, so a server that keeps trickling bytes can outlast it.
+  # - The knowledge search embeds the customer text first (#query_embedding_context,
+  #   AutomatoAgents::Knowledge::Search): no retry, (5 + 5) = 10 s; on a failure the search falls
+  #   back to full text and the turn goes on. Its two queries take well under a second (~0.4 s
+  #   measured for a team of 2,000 chunks that almost all match).
+  # Together, ~261 s in the very worst case, ~39 s under the lock. Caveats: on S3 (not production,
+  # which keeps files on local disk) a stalled read adds up to 60 s and passes the lock; and the
+  # read timeout restarts on every chunk read, so a server that keeps trickling bytes can outlast it.
   REQUEST_TIMEOUT = 20
   MAX_RETRIES = 1
   RETRY_MAX_INTERVAL = 5
@@ -35,6 +40,9 @@ class AutomatoAgents::Llm::OpenRouterProvider
   # - An embedding call (64 chunks at most) answers in a few seconds: one retry.
   KNOWLEDGE_PDF_REQUEST_TIMEOUT = 180
   EMBEDDING_REQUEST_TIMEOUT = 60
+  # The embedding of the customer text, inside a turn: one short text answers in well under a
+  # second, and a failure only drops the vector half of the search.
+  QUERY_EMBEDDING_REQUEST_TIMEOUT = 5
 
   def initialize(account:)
     @account = account
@@ -57,6 +65,12 @@ class AutomatoAgents::Llm::OpenRouterProvider
   # For the embeddings of the knowledge base (AutomatoAgents::Knowledge::Embedder).
   def embedding_context
     build_context(request_timeout: EMBEDDING_REQUEST_TIMEOUT, max_retries: MAX_RETRIES)
+  end
+
+  # For the embedding of the customer text a turn searches the knowledge base with
+  # (AutomatoAgents::Knowledge::Search).
+  def query_embedding_context
+    build_context(request_timeout: QUERY_EMBEDDING_REQUEST_TIMEOUT, max_retries: 0)
   end
 
   private

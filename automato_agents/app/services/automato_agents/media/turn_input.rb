@@ -8,22 +8,30 @@ class AutomatoAgents::Media::TurnInput
   MAX_ATTACHMENTS_PER_TURN = 5
   MEDIA_TIME_BUDGET = 20
 
+  # text: what the agent reads. words: the customer's own words in it (MessageText#words), which
+  # the knowledge base is searched with; both from the same conversions.
+  Input = Struct.new(:text, :words)
+
   def initialize(run:, setting:)
     @run = run
     @setting = setting
   end
 
-  # Blank when no message has text or a converted attachment. Attachments without text still
-  # show as notes, so the agent knows the customer sent them.
-  def text(messages)
-    attachment_texts = convert(messages.flat_map { |message| message.attachments.sort_by(&:id) })
-    texts = messages.map { |message| AutomatoAgents::Media::MessageText.new(message, attachment_texts) }
-    return '' unless texts.any?(&:readable?)
+  # The text is blank when no message has text or a converted attachment. Attachments without text
+  # still show in it as notes, so the agent knows the customer sent them.
+  def read(messages)
+    texts = message_texts(messages)
+    return Input.new('', '') unless texts.any?(&:readable?)
 
-    texts.map(&:to_s).compact_blank.join("\n")
+    Input.new(texts.map(&:to_s).compact_blank.join("\n"), texts.map(&:words).compact_blank.join("\n"))
   end
 
   private
+
+  def message_texts(messages)
+    attachment_texts = convert(messages.flat_map { |message| message.attachments.sort_by(&:id) })
+    messages.map { |message| AutomatoAgents::Media::MessageText.new(message, attachment_texts) }
+  end
 
   # The text of each attachment by id, nil for those left unconverted by the limits.
   def convert(attachments)

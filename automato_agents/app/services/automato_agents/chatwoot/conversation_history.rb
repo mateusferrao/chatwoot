@@ -42,6 +42,18 @@ class AutomatoAgents::Chatwoot::ConversationHistory
     end
   end
 
+  # The customer's own words (Media::MessageText#words) of the latest customer message sent whole
+  # that has any, nil without one: the context a short question is searched with.
+  def last_customer_words
+    recent_messages.reverse_each do |message|
+      next unless message.incoming?
+
+      words = AutomatoAgents::Media::MessageText.stored(message).words
+      return words if words.present?
+    end
+    nil
+  end
+
   # The older messages with text not summarized yet, oldest first.
   def messages_to_summarize
     @messages_to_summarize ||= begin

@@ -257,6 +257,140 @@ RSpec.describe AutomatoAgents::Turn do
     end
   end
 
+  describe 'knowledge base' do
+    let(:source) do
+      created = create(:automato_agents_knowledge_source, team: team, title: 'Planos')
+      created.update!(status: 'ready')
+      created
+    end
+    let!(:chunk) do
+      AutomatoAgents::KnowledgeChunk.create!(account: account, team: team, knowledge_source: source, position: 0,
+                                             content: 'Plano anual: R$ 1.200 à vista.', embedding: [1.0] + Array.new(1535, 0.0),
+                                             embedding_model: 'openai/text-embedding-3-small')
+    end
+
+    def embeddings_url
+      'https://openrouter.ai/api/v1/embeddings'
+    end
+
+    def stub_query_embedding(status: 200)
+      stub_request(:post, embeddings_url).to_return(
+        status: status, headers: { 'Content-Type' => 'application/json' },
+        body: { object: 'list', model: 'openai/text-embedding-3-small',
+                data: [{ object: 'embedding', index: 0, embedding: [1.0] + Array.new(1535, 0.0) }],
+                usage: { prompt_tokens: 8, total_tokens: 8, cost: 0.00000016 } }.to_json
+      )
+    end
+
+    def embedding_inputs
+      WebMock::RequestRegistry.instance.requested_signatures.hash.keys
+                              .select { |request| request.uri == WebMock::Util::URI.normalize_uri(embeddings_url) }
+                              .map { |request| JSON.parse(request.body)['input'] }
+    end
+
+    it 'searches the team base with the customer text and gives the chunks to the agent, recording the search and its cost' do
+      stub_query_embedding
+
+      deliver('Quanto custa o plano anual de vocês?')
+      run_scheduled_turns
+
+      expect(embedding_inputs).to eq([['Quanto custa o plano anual de vocês?']])
+      expect(instructions_sent_to_model(a_list_of_requests.sole))
+        .to include("<base_de_conhecimento>\n[Fonte: Planos]\nPlano anual: R$ 1.200 à vista.\n</base_de_conhecimento>")
+      run = AutomatoAgents::Run.sole
+      expect(run.steps.map(&:kind)).to eq(%w[knowledge_search llm_call message_sent])
+      expect(run.steps.first.output['chunks'].sole).to include('chunk_id' => chunk.id, 'source_title' => 'Planos')
+      expect(run.usage_entries.order(:id).map { |entry| [entry.kind, entry.conversation_id] })
+        .to eq([['embedding', conversation.id], ['chat', conversation.id]])
+      expect(run).to have_attributes(status: 'succeeded', cost_usd: BigDecimal('0.00000016') + BigDecimal('0.00012345'))
+    end
+
+    it 'searches a short message with the previous customer message' do
+      stub_query_embedding
+
+      deliver('Quero saber do plano anual')
+      run_scheduled_turns
+      deliver('e quanto custa?')
+      run_scheduled_turns
+
+      expect(embedding_inputs.last).to eq(['Quero saber do plano anual e quanto custa?'])
+    end
+
+    it 'still answers when the query embedding fails, with the chunks found by words' do
+      stub_query_embedding(status: 503)
+
+      deliver('Quanto custa o plano anual?')
+      run_scheduled_turns
+
+      expect(bot_replies.map(&:content)).to eq([agent_reply])
+      expect(instructions_sent_to_model(a_list_of_requests.sole)).to include('Plano anual: R$ 1.200 à vista.')
+      step = AutomatoAgents::Run.sole.steps.first
+      expect(step).to have_attributes(kind: 'knowledge_search', name: 'full_text')
+      expect(step.output['embedding_error']).to start_with('RubyLLM::')
+    end
+
+    # Answers the media conversions (requests with a content array) with text, the others with the agent reply.
+    def stub_media_text(text)
+      body = response_body.deep_merge(choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: text } }])
+      stub_request(:post, completions_url).with { |request| JSON.parse(request.body)['messages'].last['content'].is_a?(Array) }
+                                          .to_return(status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    def deliver_attachment(file_type, filename, content_type)
+      perform_enqueued_jobs(only: EventDispatcherJob) do
+        message = create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :incoming, content: nil)
+        message.attachments.create!(account: account, file_type: file_type,
+                                    file: { io: StringIO.new('bytes'), filename: filename, content_type: content_type })
+      end
+    end
+
+    def last_search_step
+      AutomatoAgents::Run.order(:id).last.steps.find_by!(kind: 'knowledge_search')
+    end
+
+    it 'searches an audio with the customer words only, after the previous message when they are short' do
+      stub_query_embedding
+      AutomatoAgents::KnowledgeChunk.create!(account: account, team: team, knowledge_source: source, position: 1,
+                                             content: 'O cliente recebe o acesso por e-mail.', embedding: [0.0, 1.0] + Array.new(1534, 0.0),
+                                             embedding_model: 'openai/text-embedding-3-small')
+
+      deliver('Quero saber do plano anual')
+      run_scheduled_turns
+      stub_media_text('e quanto custa?')
+      deliver_attachment(:audio, 'voz.ogg', 'audio/ogg')
+      run_scheduled_turns
+
+      expect(embedding_inputs.last).to eq(['Quero saber do plano anual e quanto custa?'])
+      expect(last_search_step.input['query']).to eq('Quero saber do plano anual e quanto custa?')
+      expect(last_search_step.output['chunks'].pluck('chunk_id')).to eq([chunk.id])
+    end
+
+    it 'searches a sticker-only turn with the previous customer message, not with the sticker description' do
+      stub_query_embedding
+
+      deliver('Quero saber do plano anual')
+      run_scheduled_turns
+      stub_media_text('Figurinha de um gato fazendo joinha para o cliente')
+      deliver_attachment(:image, 'figurinha.webp', 'image/webp')
+      run_scheduled_turns
+
+      expect(a_request(:post, embeddings_url).with(body: hash_including('input' => ['Quero saber do plano anual']))).to have_been_made.twice
+      expect(AutomatoAgents::Run.order(:id).last.steps.map(&:kind)).to eq(%w[media knowledge_search llm_call message_sent])
+      expect(last_search_step.input['query']).to eq('Quero saber do plano anual')
+    end
+
+    it 'neither searches nor pays an embedding when the team has no chunks' do
+      chunk.destroy!
+
+      deliver('Quanto custa o plano anual?')
+      run_scheduled_turns
+
+      expect(a_request(:post, embeddings_url)).not_to have_been_made
+      expect(AutomatoAgents::Run.sole.steps.map(&:kind)).to eq(%w[llm_call message_sent])
+      expect(instructions_sent_to_model(a_list_of_requests.sole)).not_to include('<base_de_conhecimento>')
+    end
+  end
+
   describe 'conversation history' do
     let(:cheaper_model) { 'google/gemini-2.5-flash-lite' }
 

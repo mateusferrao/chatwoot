@@ -36,6 +36,9 @@ pt_BR:
         embedding_model: 'Modelo de embedding da base de conhecimento (trocar reindexa a base)'
         knowledge_pdf_engine: 'Leitor de PDF da base de conhecimento'
         knowledge_max_file_mb: 'Maior arquivo da base de conhecimento (MB)'
+        knowledge_top_k: 'Trechos da base por resposta (1 a 10)'
+        knowledge_min_similarity: 'Similaridade mínima da base (0 a 1)'
+        unknown_answer_guide: 'Quando não souber a resposta (orientação para o agente)'
         created_at: 'Criado em'
         updated_at: 'Atualizado em'
       automato_agents/team:
