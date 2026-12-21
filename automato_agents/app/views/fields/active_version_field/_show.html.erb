@@ -1,4 +1,3 @@
-<%# Classes used here must also appear in a file Tailwind scans (tailwind.config.js does not list automato_agents/). %>
 <div class="flex flex-wrap items-center gap-2">
   <% if field.data %>
     <%= link_to t("automato_agents.super_admin.active_version.version", number: field.data.number, name: field.data.display_name),

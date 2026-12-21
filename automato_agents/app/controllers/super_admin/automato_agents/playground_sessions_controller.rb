@@ -33,6 +33,8 @@ class SuperAdmin::AutomatoAgents::PlaygroundSessionsController < SuperAdmin::Aut
     closed_reason = closed_reason(playground_session)
     return reject_message(playground_session, t("automato_agents.super_admin.playground_sessions.closed.#{closed_reason}")) if closed_reason
 
+    return reject_message(playground_session, t('automato_agents.super_admin.playground_sessions.invalid_files')) unless uploads_only?
+
     message = playground_session.messages.build(role: 'customer', content: message_params[:content])
     uploads.each { |upload| message.attachments << ::AutomatoAgents::PlaygroundAttachment.from_upload(upload) }
     return reject_message(playground_session, message.errors.full_messages.to_sentence) unless message.save
@@ -60,14 +62,19 @@ class SuperAdmin::AutomatoAgents::PlaygroundSessionsController < SuperAdmin::Aut
     end
   end
 
-  # file_field with multiple posts a blank value before the files
+  # A file input left empty may come as a blank value.
   def uploads
     Array(message_params[:files]).compact_blank
   end
 
+  def uploads_only?
+    uploads.all?(ActionDispatch::Http::UploadedFile)
+  end
+
+  # The Super Admin renders flashes as HTML.
   def reject_message(playground_session, error)
     playground_session.messages.reset
-    flash.now[:error] = error
+    flash.now[:error] = ERB::Util.html_escape(error)
     render :show, locals: { playground_session: playground_session }, status: :unprocessable_entity
   end
 end

@@ -7,6 +7,9 @@ class CreateAutomatoAgentsPlayground < ActiveRecord::Migration[8.0]
     create_attachments
 
     # A run answers either a conversation or a playground session.
+    # Rollback: it fails once playground runs exist (conversation_id cannot be NOT NULL again);
+    # delete them first. The index and the foreign key on automato_agents_runs are created without
+    # `concurrently`, holding a write lock on the table while they are built: fine while it is small.
     change_column_null :automato_agents_runs, :conversation_id, true
     add_reference :automato_agents_runs, :playground_session,
                   foreign_key: { to_table: :automato_agents_playground_sessions, on_delete: :cascade }

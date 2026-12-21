@@ -117,6 +117,47 @@ RSpec.describe 'Super Admin automato agents playground', type: :request do
       expect(AutomatoAgents::Playground::TurnJob).not_to have_been_enqueued
     end
 
+    describe 'attachment limits' do
+      def upload(name, bytes: 'bytes')
+        Rack::Test::UploadedFile.new(StringIO.new(bytes), 'text/plain', original_filename: name)
+      end
+
+      def expect_refused(warning)
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include(warning)
+        expect(AutomatoAgents::PlaygroundMessage.count).to eq(0)
+        expect(ActiveStorage::Blob.count).to eq(0)
+        expect(AutomatoAgents::Playground::TurnJob).not_to have_been_enqueued
+      end
+
+      it 'refuses with 422 a value that is not a file' do
+        send_message(content: 'Oi', files: ['abc'])
+
+        expect_refused('Send the attachments as files.')
+      end
+
+      it 'refuses with 422 more than 5 files' do
+        send_message(content: 'Oi', files: Array.new(6) { |index| upload("arquivo#{index}.txt") })
+
+        expect_refused('Attach at most 5 files per message')
+      end
+
+      it 'refuses with 422 a file over the largest media file of the account' do
+        create(:automato_agents_account_setting, account: account, media_max_file_mb: 1)
+
+        send_message(content: 'Oi', files: [upload('grande.txt', bytes: 'a' * (1.megabyte + 1))])
+
+        expect_refused('Attachment must be at most 1 MB (the largest media file of the account)')
+      end
+
+      it 'takes 5 files within the limit' do
+        send_message(files: Array.new(5) { |index| upload("arquivo#{index}.txt") })
+
+        expect(response).to redirect_to("/super_admin/automato_agents/playground_sessions/#{session.id}")
+        expect(session.messages.sole.attachments.size).to eq(5)
+      end
+    end
+
     it 'refuses with 422 a message while the turn is pending' do
       session.messages.create!(role: 'customer', content: 'Oi')
 
@@ -157,6 +198,17 @@ RSpec.describe 'Super Admin automato agents playground', type: :request do
                               'US$ 0.000123', "/super_admin/automato_agents/runs/#{run.id}", 'Session cost')
       expect(body).not_to include(refresh_meta)
       expect(body).to include(%(action="/super_admin/automato_agents/playground_sessions/#{session.id}/messages"))
+    end
+
+    it 'escapes what the customer and the model wrote' do
+      question = session.messages.create!(role: 'customer', content: '<script>alert("cliente")</script>')
+      answered_turn(question, '<script>alert("modelo")</script>')
+
+      get "/super_admin/automato_agents/playground_sessions/#{session.id}"
+
+      expect(response.body).not_to include('<script>alert(')
+      expect(response.body).to include('&lt;script&gt;alert(&quot;cliente&quot;)&lt;/script&gt;',
+                                       '&lt;script&gt;alert(&quot;modelo&quot;)&lt;/script&gt;')
     end
 
     it 'reloads itself only while a customer message waits for its turn, without the form' do

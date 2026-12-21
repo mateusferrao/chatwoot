@@ -8,7 +8,8 @@ class AutomatoAgents::PlaygroundAttachment < ApplicationRecord
   belongs_to :message, class_name: 'AutomatoAgents::PlaygroundMessage', foreign_key: :playground_message_id, inverse_of: :attachments
   has_one_attached :file
 
-  validates :file_type, presence: true
+  validates :file_type, :file, presence: true
+  validate :file_within_account_limit
 
   # The attachment of an uploaded file (ActionDispatch::Http::UploadedFile).
   def self.from_upload(upload)
@@ -28,5 +29,15 @@ class AutomatoAgents::PlaygroundAttachment < ApplicationRecord
   # Only read for locations, which the playground does not send.
   def fallback_title
     file.filename.to_s
+  end
+
+  private
+
+  # A file the media port would not open (Media::Converter) is not stored either.
+  def file_within_account_limit
+    return unless file.attached?
+
+    max_mb = AutomatoAgents::AccountSetting.for(message.playground_session.account).media_max_file_mb
+    errors.add(:file, :too_large, max_mb: max_mb) if file.blob.byte_size > max_mb.megabytes
   end
 end

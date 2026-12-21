@@ -112,6 +112,10 @@ en:
         author: 'Opened by'
         handed_off_rule: 'Handed off by'
         created_at: 'Opened at'
+      automato_agents/playground_message/attachments:
+        file: 'Attachment'
+      automato_agents/playground_attachment:
+        file: 'Attachment'
     errors:
       models:
         automato_agents/team:
@@ -155,6 +159,11 @@ en:
           attributes:
             base:
               empty: 'Write a message or attach a file'
+              too_many_attachments: 'Attach at most %{count} files per message'
+        automato_agents/playground_attachment:
+          attributes:
+            file:
+              too_large: 'must be at most %{max_mb} MB (the largest media file of the account)'
   helpers:
     label:
       automato_agents__account_setting:
@@ -338,6 +347,7 @@ en:
         content: 'Message (as the customer)'
         files: 'Attachments'
         send: 'Send'
+        invalid_files: 'Send the attachments as files.'
         closed:
           awaiting_reply: 'Wait for the agent to answer before sending another message.'
           handed_off: 'This conversation was handed off and takes no more messages. Start a new conversation.'

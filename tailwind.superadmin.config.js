@@ -14,5 +14,8 @@ module.exports = {
     './app/javascript/entrypoints/superadmin.js',
     './app/javascript/superadmin_pages/**/*.{vue,js}',
     './app/javascript/shared/components/charts/BarChart.vue',
+    // Automato fork: Super Admin screens of the AI agents layer and their navigation icons
+    './automato_agents/app/views/**/*.erb',
+    './automato_agents/app/models/automato_agents.rb',
   ],
 };

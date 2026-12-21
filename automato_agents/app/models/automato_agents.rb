@@ -1,6 +1,7 @@
 module AutomatoAgents
   # The navigation icons of the Super Admin screens of the agents layer, merged into
-  # SuperAdmin::NavigationHelper::NAV_ICONS. Each class must also appear in a file Tailwind scans.
+  # SuperAdmin::NavigationHelper::NAV_ICONS. tailwind.superadmin.config.js scans this file, so the
+  # Super Admin stylesheet has these classes.
   SUPER_ADMIN_NAV_ICONS = {
     'automato_agents/account_settings' => 'i-lucide-brain-circuit',
     'automato_agents/teams' => 'i-lucide-sparkles',

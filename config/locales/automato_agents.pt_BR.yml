@@ -112,6 +112,10 @@ pt_BR:
         author: 'Aberta por'
         handed_off_rule: 'Passada pela regra'
         created_at: 'Aberta em'
+      automato_agents/playground_message/attachments:
+        file: 'Anexo'
+      automato_agents/playground_attachment:
+        file: 'Anexo'
     errors:
       models:
         automato_agents/team:
@@ -155,6 +159,11 @@ pt_BR:
           attributes:
             base:
               empty: 'Escreva uma mensagem ou anexe um arquivo'
+              too_many_attachments: 'Anexe no máximo %{count} arquivos por mensagem'
+        automato_agents/playground_attachment:
+          attributes:
+            file:
+              too_large: 'precisa ter no máximo %{max_mb} MB (o maior arquivo de mídia da conta)'
   helpers:
     label:
       automato_agents__account_setting:
@@ -338,6 +347,7 @@ pt_BR:
         content: 'Mensagem (como o cliente)'
         files: 'Anexos'
         send: 'Enviar'
+        invalid_files: 'Envie os anexos como arquivos.'
         closed:
           awaiting_reply: 'Espere a resposta do agente antes de mandar outra mensagem.'
           handed_off: 'Esta conversa foi passada e não aceita mais mensagens. Abra uma nova conversa.'
