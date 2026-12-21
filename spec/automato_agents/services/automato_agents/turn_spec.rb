@@ -1292,7 +1292,9 @@ RSpec.describe AutomatoAgents::Turn do
       deliver('Quero falar com uma pessoa')
       run_scheduled_turns
 
-      default_message = I18n.t('automato_agents.handoff.default_human_request_message')
+      # pt-BR although the turn job runs in the app locale (en)
+      default_message = 'Certo! Vou te passar para uma pessoa da nossa equipe, que vai continuar o seu atendimento por aqui.'
+      expect(I18n.locale).to eq(:en)
       expect_handed_off_with(default_message)
       expect(conversation.reload).to have_attributes(assignee_id: nil, team_id: nil)
       expect(handoff_step).to have_attributes(
@@ -1328,8 +1330,11 @@ RSpec.describe AutomatoAgents::Turn do
       expect(handoff_step.output).to include('destination_applied' => true)
     end
 
-    it 'leaves the conversation in the general queue when the agent of the rule is not in the inbox' do
-      save_rules('human_request' => a_rule(destination: { 'type' => 'agent', 'id' => create_human_agent.id }))
+    it 'leaves the conversation in the general queue when the agent of the rule left the inbox' do
+      human_agent = create_human_agent
+      membership = create(:inbox_member, inbox: inbox, user: human_agent)
+      save_rules('human_request' => a_rule(destination: { 'type' => 'agent', 'id' => human_agent.id }))
+      membership.destroy!
       stub_answer('Vou chamar alguém.', 'pedido_humano')
 
       deliver('Quero falar com um humano')
@@ -1338,6 +1343,26 @@ RSpec.describe AutomatoAgents::Turn do
       expect_handed_off_with(human_message)
       expect(conversation.reload.assignee).to be_nil
       expect(handoff_step.output).to include('destination_applied' => false)
+    end
+
+    it 'leaves a conversation a person took while the message was sent with that person, skipping the destination' do
+      save_rules('human_request' => a_rule(destination: { 'type' => 'team', 'id' => chatwoot_team.id }))
+      stub_answer('Vou chamar alguém.', 'pedido_humano')
+      person = create_human_agent
+      allow(AutomatoAgents::Chatwoot::Replier).to receive(:send_text).and_wrap_original do |original, **arguments|
+        original.call(**arguments).tap do
+          Conversations::AssignmentService.new(conversation: Conversation.find(conversation.id), assignee_id: person.id).perform
+        end
+      end
+
+      deliver('Quero falar com uma pessoa')
+      run_scheduled_turns
+
+      expect(bot_replies.map(&:content)).to eq([human_message])
+      expect(conversation.reload).to have_attributes(status: 'open', assignee: person, team_id: nil)
+      expect(AutomatoAgents::Run.sole).to have_attributes(status: 'succeeded')
+      expect(handoff_step.output).to eq('rule' => 'human_request', 'outside_hours' => false, 'message' => human_message,
+                                        'skipped' => 'taken_by_human')
     end
 
     it 'hands off a sensitive topic with the message and destination of its rule' do

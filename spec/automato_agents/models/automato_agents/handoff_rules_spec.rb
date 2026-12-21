@@ -1,9 +1,15 @@
 require 'rails_helper'
 
 RSpec.describe AutomatoAgents::HandoffRules do
-  let(:default_message) { I18n.t('automato_agents.handoff.default_human_request_message') }
+  let(:default_message) { 'Certo! Vou te passar para uma pessoa da nossa equipe, que vai continuar o seu atendimento por aqui.' }
 
   describe 'defaults' do
+    it 'gives the customer the default message in pt-BR whatever the locale (turns run in jobs with the app locale, en)' do
+      I18n.with_locale(:en) do
+        expect(described_class.new({}).message('human_request')).to eq(default_message)
+      end
+    end
+
     it 'hands off a request for a person, with the default message and no destination, when there are no rules' do
       [nil, {}].each do |data|
         rules = described_class.new(data)

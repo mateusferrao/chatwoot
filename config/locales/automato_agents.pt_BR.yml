@@ -97,8 +97,8 @@ pt_BR:
             handoff_rules:
               message_blank: 'precisa da mensagem de "%{rule}" quando a regra está ligada'
               topics_blank: 'precisa de pelo menos um tema em "%{rule}" quando a regra está ligada'
-              team_destination_other_account: 'precisa mandar "%{rule}" para um time da conta da versão'
-              agent_destination_other_account: 'precisa mandar "%{rule}" para um agente da conta da versão'
+              team_destination_not_assignable: 'precisa mandar "%{rule}" para um time da conta da versão'
+              agent_destination_not_assignable: 'precisa mandar "%{rule}" para um agente confirmado de uma caixa de entrada da equipe, ou um administrador da conta'
         automato_agents/knowledge_source:
           attributes:
             team:
@@ -148,7 +148,6 @@ pt_BR:
     agent_versions:
       restored_note: 'Restaurada da versão %{number}'
     handoff:
-      default_human_request_message: 'Certo! Vou te passar para uma pessoa da nossa equipe, que vai continuar o seu atendimento por aqui.'
       rules:
         human_request: 'Pedido de humano'
         unknown_answer: 'Não sabe a resposta'
@@ -184,7 +183,7 @@ pt_BR:
         destination: 'Destino'
         no_destination: 'Sem destino (fila geral)'
         teams: 'Times'
-        agents: 'Agentes'
+        agents: 'Agentes (confirmados, das caixas da equipe, ou administradores)'
         after: 'Passa na vez que o agente não souber na conversa (1 a 5)'
         after_short:
           one: 'na primeira vez que não souber'

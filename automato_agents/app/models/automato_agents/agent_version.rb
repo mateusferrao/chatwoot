@@ -76,7 +76,8 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
   private
 
   # A rule that is on needs its message (and the sensitive topics rule, its topics). Destinations
-  # must be of the version account, on or off, so no other account's team or agent is stored.
+  # are checked on or off: a team of the version account, or an agent the handoff can assign
+  # (Team#handoff_agents), so no destination that never applies is stored.
   def handoff_rules_complete
     rules = handoff
     handoff_rules.each_key do |rule|
@@ -94,14 +95,14 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
   def validate_handoff_destination(destination, rule_name)
     return if destination['type'] == 'none' || handoff_destination_of_account?(destination)
 
-    errors.add(:handoff_rules, :"#{destination['type']}_destination_other_account", rule: rule_name)
+    errors.add(:handoff_rules, :"#{destination['type']}_destination_not_assignable", rule: rule_name)
   end
 
   # Without a team the version has no account, and the team is already required.
   def handoff_destination_of_account?(destination)
     return true if account.nil?
 
-    destinations = destination['type'] == 'team' ? account.teams : account.users
+    destinations = destination['type'] == 'team' ? account.teams : team.handoff_agents
     destination['id'].present? && destinations.exists?(id: destination['id'])
   end
 

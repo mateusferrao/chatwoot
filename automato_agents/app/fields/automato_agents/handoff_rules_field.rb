@@ -70,8 +70,8 @@ class AutomatoAgents::HandoffRulesField < Administrate::Field::Base
     destination['type'] == 'none' ? 'none' : "#{destination['type']}:#{destination['id']}"
   end
 
-  # Grouped options for the destination select: the teams and agents of the account of the
-  # version's team. Without a team yet, only "none".
+  # Grouped options for the destination select: the teams of the account of the version's team
+  # and the agents a handoff can assign (Team#handoff_agents). Without a team yet, only "none".
   def destination_options
     none = [[I18n.t('automato_agents.super_admin.handoff_rules.no_destination'), 'none']]
     return [['', none]] if account.nil?
@@ -79,7 +79,8 @@ class AutomatoAgents::HandoffRulesField < Administrate::Field::Base
     [
       ['', none],
       [I18n.t('automato_agents.super_admin.handoff_rules.teams'), account.teams.order(:name).map { |team| [team.name, "team:#{team.id}"] }],
-      [I18n.t('automato_agents.super_admin.handoff_rules.agents'), account.users.order(:name).map { |user| [user.name, "agent:#{user.id}"] }]
+      [I18n.t('automato_agents.super_admin.handoff_rules.agents'),
+       resource.team.handoff_agents.order(:name).map { |user| [user.name, "agent:#{user.id}"] }]
     ]
   end
 

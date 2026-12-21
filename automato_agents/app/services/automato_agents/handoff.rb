@@ -39,22 +39,35 @@ class AutomatoAgents::Handoff
   # As in the turn failure path, the message goes first because a bot message clears
   # waiting_since; the handoff sets it again even when sending fails. The destination is applied
   # once the conversation left the bot, so assigning an agent does not open it before the handoff
-  # event.
+  # event. A person who took the conversation in the meantime (it is no longer pending on the
+  # bot) keeps it: no destination, and the step records the skipped handoff.
   def hand_off(rule)
     outside_hours = outside_hours?
     message = outside_hours ? @rules.message('outside_hours') : @rules.message(rule)
     begin
       yield message
     ensure
-      @conversation.reload.bot_handoff!
+      handed_off = leave_bot
     end
+    return record_handoff(rule, message, outside_hours, skipped: 'taken_by_human') unless handed_off
+
     destination = @rules.destination(rule)
     applied = apply_destination(destination)
     state.update!(unknown_answers_count: 0)
-    @run.add_step!(
-      kind: 'handoff', name: rule,
-      output: { rule: rule, destination: destination, destination_applied: applied, outside_hours: outside_hours, message: message }
-    )
+    record_handoff(rule, message, outside_hours, destination: destination, destination_applied: applied)
+  end
+
+  # Conversation#bot_handoff! does nothing on a conversation that is no longer pending.
+  def leave_bot
+    @conversation.reload
+    return false unless @conversation.pending?
+
+    @conversation.bot_handoff!
+    true
+  end
+
+  def record_handoff(rule, message, outside_hours, **details)
+    @run.add_step!(kind: 'handoff', name: rule, output: { rule: rule, outside_hours: outside_hours, message: message, **details })
   end
 
   def state

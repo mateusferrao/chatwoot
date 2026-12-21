@@ -104,7 +104,13 @@ RSpec.describe AutomatoAgents::AgentVersion do
   describe 'handoff rules' do
     let(:account) { team.account }
     let(:chatwoot_team) { create(:team, account: account) }
+    let(:inbox) { create(:inbox, account: account) }
     let(:agent) { create(:user, account: account) }
+
+    before do
+      create(:automato_agents_team_inbox, team: team, inbox: inbox)
+      create(:inbox_member, inbox: inbox, user: agent)
+    end
 
     def version_with(rules)
       build(:automato_agents_agent_version, team: team, handoff_rules: rules)
@@ -168,6 +174,26 @@ RSpec.describe AutomatoAgents::AgentVersion do
       )
     end
 
+    it 'accepts as agents only those a handoff can assign: confirmed members of the team inboxes, or administrators' do
+      administrator = create(:user, account: account, role: :administrator)
+      outsider = create(:user, account: account)
+      unconfirmed = create(:user, account: account, skip_confirmation: false)
+      create(:inbox_member, inbox: inbox, user: unconfirmed)
+      member_of_another_inbox = create(:user, account: account)
+      create(:inbox_member, inbox: create(:inbox, account: account), user: member_of_another_inbox)
+
+      [agent, administrator].each do |user|
+        expect(version_with('human_request' => a_rule(destination: { 'type' => 'agent', 'id' => user.id }))).to be_valid
+      end
+      [outsider, unconfirmed, member_of_another_inbox].each do |user|
+        version = version_with('human_request' => a_rule(destination: { 'type' => 'agent', 'id' => user.id }))
+        expect(version).not_to be_valid
+        expect(version.errors[:handoff_rules]).to eq(
+          ['must send "Request for a person" to a confirmed agent of an inbox of the team, or an administrator of the account']
+        )
+      end
+    end
+
     it 'requires destinations of the account of the version, even on rules that are off' do
       other_account = create(:account)
       version = version_with(
@@ -179,7 +205,7 @@ RSpec.describe AutomatoAgents::AgentVersion do
       expect(version).not_to be_valid
       expect(version.errors[:handoff_rules]).to contain_exactly(
         'must send "Request for a person" to a team of the account of the version',
-        'must send "Unknown answer" to an agent of the account of the version',
+        'must send "Unknown answer" to a confirmed agent of an inbox of the team, or an administrator of the account',
         'must send "Sensitive topics" to a team of the account of the version'
       )
     end

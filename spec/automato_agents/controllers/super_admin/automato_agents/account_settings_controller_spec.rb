@@ -224,7 +224,7 @@ RSpec.describe 'Super Admin automato agents account settings', type: :request do
 
       get "/super_admin/automato_agents/account_settings/#{setting.id}"
       expect(response.body).to include('Knowledge chunks per answer (1 to 10)', 'Minimum knowledge similarity (0 to 1)',
-                                       'When the answer is not known', 'Diga que vai confirmar com a equipe')
+                                       'When the answer is not known', 'Diga que não tem essa informação')
 
       get "/super_admin/automato_agents/account_settings/#{setting.id}/edit"
       expect(response.body).to include('automato_agents_account_setting[knowledge_top_k]',

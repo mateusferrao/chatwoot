@@ -96,6 +96,15 @@ class AutomatoAgents::Team < ApplicationRecord
     end
   end
 
+  # The agents a handoff rule may send conversations to, as ActionService#assign_agent accepts
+  # them: confirmed users of the account who are members of one of the team inboxes, or its
+  # administrators.
+  def handoff_agents
+    users = account.users.where.not(confirmed_at: nil)
+    members = InboxMember.where(inbox_id: team_inboxes.select(:inbox_id)).select(:user_id)
+    users.where(id: members).or(users.where(account_users: { role: :administrator }))
+  end
+
   def pending_bot_conversations
     Conversation.pending.where(account_id: account_id, ai_assignee_type: 'AgentBot', assignee_agent_bot_id: agent_bot_id)
   end

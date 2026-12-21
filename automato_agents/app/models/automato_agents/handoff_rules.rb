@@ -75,6 +75,9 @@ class AutomatoAgents::HandoffRules
   }.freeze
 
   NO_DESTINATION = { 'type' => 'none' }.freeze
+  # Customer-facing, so pt-BR like the message defaults of the account (AccountSetting): turns run
+  # in jobs with the app default locale (en), whatever the operation locale is.
+  DEFAULT_HUMAN_REQUEST_MESSAGE = 'Certo! Vou te passar para uma pessoa da nossa equipe, que vai continuar o seu atendimento por aqui.'.freeze
 
   def self.valid_shape?(data)
     schemer.valid?(data)
@@ -124,6 +127,6 @@ class AutomatoAgents::HandoffRules
   private
 
   def default_human_request
-    { 'enabled' => true, 'message' => I18n.t('automato_agents.handoff.default_human_request_message'), 'destination' => NO_DESTINATION }
+    { 'enabled' => true, 'message' => DEFAULT_HUMAN_REQUEST_MESSAGE, 'destination' => NO_DESTINATION }
   end
 end

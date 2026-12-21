@@ -121,16 +121,23 @@ RSpec.describe AutomatoAgents::Agents::Builder do
       )
     end
 
-    it 'follows the account guide when the answer is not known, and promises nothing else' do
-      expect(build_agent.instructions).to include(
-        'Quando a informação não estiver em nenhum deles: Diga que vai confirmar com a equipe e siga entendendo a necessidade do cliente.',
-        'Não diga que vai verificar e retornar além do que essa orientação manda.'
-      )
+    it 'follows the account guide when the answer is not known' do
+      setting.update!(unknown_answer_guide: "Peça o e-mail do cliente\ne diga que vai responder por lá")
 
-      setting.update!(unknown_answer_guide: "Peça o e-mail do cliente\ne diga que a equipe responde por lá")
       expect(build_agent.instructions).to include(
-        'Quando a informação não estiver em nenhum deles: Peça o e-mail do cliente e diga que a equipe responde por lá. Não diga que vai verificar'
+        'Quando a informação não estiver em nenhum deles: Peça o e-mail do cliente e diga que vai responder por lá.'
       )
+    end
+
+    it 'never allows a callback promise, with the default guide and handoff rules' do
+      instructions = build_agent.instructions
+
+      expect(instructions).to include(
+        'Quando a informação não estiver em nenhum deles: Diga que não tem essa informação e siga entendendo a necessidade do cliente.',
+        '- Nunca prometa um retorno: não diga que vai verificar, confirmar com a equipe ou retornar depois, nem que alguém vai ' \
+        'entrar em contato ou te avisar. Só a passagem para uma pessoa (veja abaixo) leva a conversa à equipe.'
+      )
+      expect(instructions).not_to include('vai confirmar com a equipe', 'além do que essa orientação manda')
     end
 
     it 'puts the chunks in a delimited data block marked with their source, after the instructions and before the summary' do
@@ -251,7 +258,7 @@ RSpec.describe AutomatoAgents::Agents::Builder do
 
       expect(instructions).to start_with(described_class.platform_rules(setting.unknown_answer_guide, unknown_answer_handoff: true))
       expect(instructions).to include('Quando a informação não estiver em nenhum deles, diga que não tem essa informação e marque a passagem ' \
-                                      '"nao_sei"; não diga que vai verificar, confirmar ou retornar.')
+                                      '"nao_sei".', 'Nunca prometa um retorno')
       expect(instructions).not_to include(setting.unknown_answer_guide)
     end
   end

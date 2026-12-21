@@ -168,6 +168,8 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
     describe 'human handoff rules' do
       let(:chatwoot_team) { create(:team, account: account, name: 'Financeiro') }
       let(:human_agent) { create(:user, account: account, name: 'Bia Atendente') }
+      # pt-BR in the Super Admin too (it does not switch the locale), since it is saved for the customer
+      let(:default_message) { 'Certo! Vou te passar para uma pessoa da nossa equipe, que vai continuar o seu atendimento por aqui.' }
 
       let(:posted_rules) do
         {
@@ -187,6 +189,12 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
           'sensitive_topics' => { 'enabled' => false, 'destination' => { 'type' => 'none' }, 'topics' => %w[Cancelamento Procon] },
           'outside_hours' => { 'enabled' => true, 'message' => 'Fora do horário: amanhã te respondemos.' }
         }
+      end
+
+      before do
+        inbox = create(:inbox, account: account)
+        create(:automato_agents_team_inbox, team: team, inbox: inbox)
+        create(:inbox_member, inbox: inbox, user: human_agent)
       end
 
       it 'creates a version with the rules of the structured fields' do
@@ -214,16 +222,20 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
 
         get "/super_admin/automato_agents/agent_versions/#{version.id}"
 
-        expect(CGI.unescapeHTML(response.body)).to include(I18n.t('automato_agents.handoff.default_human_request_message'))
+        expect(CGI.unescapeHTML(response.body)).to include(default_message)
       end
 
       it 'prefills the rules of the active version, offering the teams and agents of the team account' do
         save_version(handoff_rules: stored_rules)
         create(:team, account: create(:account), name: 'Time de outra conta')
+        create(:user, account: account, name: 'Fora das caixas')
+        create(:user, account: account, role: :administrator, name: 'Ana Administradora')
 
         get "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}"
 
         body = CGI.unescapeHTML(response.body)
+        expect(body).to include('>Ana Administradora</option>')
+        expect(body).not_to include('Fora das caixas')
         expect(body).to include('Já te passo para a equipe.', 'Fora do horário: amanhã te respondemos.', "Cancelamento\nProcon", 'value="3"',
                                 "<option selected=\"selected\" value=\"agent:#{human_agent.id}\">Bia Atendente</option>",
                                 "<option selected=\"selected\" value=\"team:#{chatwoot_team.id}\">financeiro</option>",
@@ -233,7 +245,7 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
 
       it 'prefills the default request for a person for a team without versions, and offers no destination without a team' do
         get "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}"
-        expect(CGI.unescapeHTML(response.body)).to include(I18n.t('automato_agents.handoff.default_human_request_message'))
+        expect(CGI.unescapeHTML(response.body)).to include(default_message)
 
         get '/super_admin/automato_agents/agent_versions/new'
         expect(response.body).to include('Open this form from the team page')
