@@ -122,32 +122,31 @@ RSpec.describe 'Super Admin automato agents playground', type: :request do
         Rack::Test::UploadedFile.new(StringIO.new(bytes), 'text/plain', original_filename: name)
       end
 
-      def expect_refused(warning)
+      # Blobs are counted around the request: other specs may leave blobs behind.
+      def expect_refused(warning, &)
+        expect(&).not_to change(ActiveStorage::Blob, :count)
         expect(response).to have_http_status(:unprocessable_entity)
         expect(response.body).to include(warning)
         expect(AutomatoAgents::PlaygroundMessage.count).to eq(0)
-        expect(ActiveStorage::Blob.count).to eq(0)
         expect(AutomatoAgents::Playground::TurnJob).not_to have_been_enqueued
       end
 
       it 'refuses with 422 a value that is not a file' do
-        send_message(content: 'Oi', files: ['abc'])
-
-        expect_refused('Send the attachments as files.')
+        expect_refused('Send the attachments as files.') { send_message(content: 'Oi', files: ['abc']) }
       end
 
       it 'refuses with 422 more than 5 files' do
-        send_message(content: 'Oi', files: Array.new(6) { |index| upload("arquivo#{index}.txt") })
+        files = Array.new(6) { |index| upload("arquivo#{index}.txt") }
 
-        expect_refused('Attach at most 5 files per message')
+        expect_refused('Attach at most 5 files per message') { send_message(content: 'Oi', files: files) }
       end
 
       it 'refuses with 422 a file over the largest media file of the account' do
         create(:automato_agents_account_setting, account: account, media_max_file_mb: 1)
 
-        send_message(content: 'Oi', files: [upload('grande.txt', bytes: 'a' * (1.megabyte + 1))])
+        files = [upload('grande.txt', bytes: 'a' * (1.megabyte + 1))]
 
-        expect_refused('Attachment must be at most 1 MB (the largest media file of the account)')
+        expect_refused('Attachment must be at most 1 MB (the largest media file of the account)') { send_message(content: 'Oi', files: files) }
       end
 
       it 'takes 5 files within the limit' do
