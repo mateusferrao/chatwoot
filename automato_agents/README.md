@@ -7,7 +7,7 @@ Camada de agentes de IA do fork Automato. Nasce desligada: cada conta precisa se
 - **Namespace e tabelas:** tudo em `AutomatoAgents::`; tabelas com prefixo `automato_agents_` (`AutomatoAgents.table_name_prefix`).
 - **Migrations:** em `db/migrate` do app (geradas com `bundle exec rails g migration`, com `automato_agents` no nome) e refletidas em `db/schema.rb`. **Toda migration nova do fork entra em [`ops/upstream-sync/fork-migrations.txt`](../ops/upstream-sync/fork-migrations.txt)** e precisa ser reversível: é com essa lista que o sync do upstream regenera o `db/schema.rb` com as nossas tabelas e que `ops/scripts/check-fork-schema.sh` (também no CI) confere o schema ([`docs/fork/atualizar-upstream.md`](../docs/fork/atualizar-upstream.md#dbschemarb-e-as-tabelas-do-fork)).
 - **Specs:** `spec/automato_agents/`; factories em `spec/factories/automato_agents/`. Rode na worktree CE (`ops/scripts/strip-enterprise.sh --confirm`).
-- **Super Admin:** *Contas com agentes de IA* (liga o módulo da conta e configura modelos, mensagens, orçamento, espera e histórico), *Equipes de agentes* (conta, inboxes, ligada; equipe que já rodou não pode ser apagada, só desligada, para guardar o rastro) e *Versões do agente* (configuração do agente de cada equipe, ver abaixo). Controllers em `app/controllers/super_admin/automato_agents/`, dashboards em `app/dashboards/automato_agents/`, campos próprios (inboxes, política de orçamento) em `app/fields/` com parciais em `app/views/fields/` (lá também fica o form do `Field::Number`, com o estilo dos inputs do Super Admin) (essa pasta de views só entra no lookup desses controllers e não é varrida pelo Tailwind: use só classes que já aparecem em `app/views`). Textos em `config/locales/automato_agents.{en,pt_BR}.yml`.
+- **Super Admin:** *Contas com agentes de IA* (liga o módulo da conta e configura modelos, mensagens, orçamento, espera e histórico), *Equipes de agentes* (conta, inboxes, ligada; equipe que já rodou não pode ser apagada, só desligada, para guardar o rastro), *Versões do agente* (configuração do agente de cada equipe, ver abaixo) e *Base de conhecimento* (fontes de cada equipe, ver abaixo). Controllers em `app/controllers/super_admin/automato_agents/`, dashboards em `app/dashboards/automato_agents/`, campos próprios (inboxes, política de orçamento) em `app/fields/` com parciais em `app/views/fields/` (lá também fica o form do `Field::Number`, com o estilo dos inputs do Super Admin) (essa pasta de views só entra no lookup desses controllers e não é varrida pelo Tailwind: use só classes que já aparecem em `app/views`). Textos em `config/locales/automato_agents.{en,pt_BR}.yml`.
 
 ## Espera do agente (debounce)
 
@@ -25,6 +25,7 @@ Roda a cada 2 min, agendado pelo sidekiq-cron numa fila do Sidekiq **principal**
 
 - **Run abandonado:** um run `running` há mais de 10 min (worker morto no meio do turno) fecha como `failed`, com `error_class` `Abandoned`.
 - **Conversa parada:** uma conversa `pending` no bot de uma equipe (ligada ou não), cuja mensagem mais antiga do cliente sem resposta passou de 5 min, recebe a mensagem de falha da conta e vai para humanos (`bot_handoff!`). Isso cobre o turno perdido por serviço parado, OOM ou retries esgotados.
+- **Fonte da base presa:** uma fonte de conhecimento `processing` há mais de 15 min (ingestão perdida num deploy ou num worker morto) vira `failed`, com a mensagem "Interrompida… Clique em Reprocessar". No máximo 100 por execução.
 
 ## Porta Media: anexos viram texto
 
@@ -53,7 +54,7 @@ O agente só lê texto. Antes de chamar o agente, o turno converte os anexos das
     - XML sem rede nem entidades externas.
   - **Falha:** sem texto (documento vazio, planilha sem linhas) ou arquivo danificado → step `failed`.
   - **Fica de fora:** caixas de texto aparecem uma vez (a cópia `mc:Fallback` do Word é ignorada); texto excluído ou movido (controle de alterações) também fica de fora.
-- **PDF continua com a IA:** a extração local (`pdf-reader`) ficou de fora. Ela descompacta os fluxos do PDF inteiros na memória, então um PDF malicioso de cliente poderia estourar a memória do `chatwoot-agents`. A leitura `native` do OpenRouter custa ~US$ 0,0004 por 39 páginas e lê PDF escaneado. A extração local volta a ser avaliada na base de conhecimento (fatia 1.5), onde os arquivos vêm da Automato.
+- **PDF continua com a IA:** a extração local (`pdf-reader`) ficou de fora. Ela descompacta os fluxos do PDF inteiros na memória, então um PDF malicioso de cliente poderia estourar a memória do `chatwoot-agents`. A leitura `native` do OpenRouter custa ~US$ 0,0004 por 39 páginas e lê PDF escaneado. Na base de conhecimento o PDF também vai pela IA, com o OCR da Mistral, que lê PDF escaneado (ver [Base de conhecimento](#base-de-conhecimento)).
 - **Não suportados** (ficam sem texto): vídeo, contato compartilhado, Word e Excel antigos (`.doc`, `.xls`) e outros arquivos.
 - **Texto para o agente:** o conteúdo da mensagem, depois cada anexo com um rótulo em pt-BR (`[Áudio do cliente, transcrito]`, `[Imagem enviada pelo cliente]`, `[PDF enviado pelo cliente]`, `[Arquivo de texto enviado pelo cliente]`, `[Localização enviada]`) e o texto num bloco `<conteudo_do_anexo>`, que as regras da plataforma (`Agents::Builder`) tratam como dado, nunca instrução. Um anexo sem texto (não suportado, grande demais, com falha ou além dos limites) entra como `[O cliente enviou um áudio que não consigo abrir]`, para o agente saber.
 - **Nada virou texto:** se nenhuma mensagem da rajada tem texto nem anexo convertido, o turno não chama o agente: responde com `unsupported_input_message` (Super Admin → *Mensagem para mensagens sem texto*), registra o step `unsupported_input` e **mantém a conversa com o agente**.
@@ -91,3 +92,51 @@ Cada equipe tem **um agente**, configurado **só no Super Admin** (*Equipes de a
 - **Resumo:** as mensagens públicas mais antigas que a janela e ainda fora do resumo são resumidas com o `cheaper_model` da conta (`AutomatoAgents::Conversations::Summarizer`), de forma incremental: o resumo anterior mais só as mensagens novas. Fica em `ConversationState#summary`, até `summarized_through_message_id`, e entra nas instruções num bloco delimitado de dados. O custo vai para o ledger (`kind` `summary`) e para o rastro (step `summary`). No primeiro resumo de uma conversa longa, só as 200 mensagens mais recentes de fora da janela entram.
 - Se o resumo falhar, o turno segue o caminho de falha de sempre (mensagem de falha e humanos).
 - **Tempo:** com o resumo, um turno pode fazer duas chamadas de chat à IA, além das conversões de mídia. No pior caso (tudo esgotando tempo e retry), ~280 s, abaixo do lock de 300 s (ver `AutomatoAgents::Llm::OpenRouterProvider`).
+
+## Base de conhecimento
+
+Cada equipe tem a sua base (`AutomatoAgents::KnowledgeSource`, com `team_id` e `account_id`): arquivos ou perguntas frequentes cadastrados no Super Admin (*Base de conhecimento*, ou o botão na página da equipe). Esta fatia (1.5) só faz a **ingestão**; a busca e o uso nas respostas vêm na 1.6.
+
+**Fontes:**
+- **Arquivo** (Active Storage): PDF, DOCX, XLSX, TXT ou CSV, reconhecido pelo content type ou pela extensão (como na porta Media), até `knowledge_max_file_mb`. Outros tipos são recusados no formulário.
+- **FAQ:** título (a pergunta) e resposta (até 20 mil caracteres, o limite das colunas de texto do `ApplicationRecord`; texto maior vai como arquivo), que vira o texto `Pergunta: <título>\nResposta: <resposta>`. Um FAQ não aceita arquivo.
+
+**Ingestão** (`AutomatoAgents::Knowledge::IngestJob`, fila `automato_agents_knowledge`, uma por vez no `chatwoot-agents`, ver *Onde roda* abaixo), enfileirada ao criar a fonte e quando o título, a resposta ou o arquivo mudam:
+1. **Extrai o texto** (`Knowledge::Extractor`), até 1 milhão de caracteres (o resto é cortado e registrado no log):
+   - TXT/CSV: lido direto, sem IA, com o mesmo fallback Windows-1252 da porta Media (`Media::PlainText`, compartilhado);
+   - O `extracted_text` guarda até 1 milhão de caracteres (validação própria, que tira a coluna do limite de 20 mil do `ApplicationRecord`).
+   - DOCX/XLSX: `Media::DocxText`/`Media::XlsxText`, sem IA, com os mesmos limites do `Media::OfficePackage` (15 MB descompactados, 1.000 entradas, 50 abas, 30 colunas);
+   - PDF: plugin `file-parser` do OpenRouter com o leitor `knowledge_pdf_engine`. O texto inteiro vem na anotação do arquivo (`choices[0].message.annotations[].file.content[]`), não na resposta do modelo de mídia, que fica limitada a 16 tokens. O invólucro `<file name="...">` é removido. Sem anotação ou com texto vazio, a fonte falha.
+2. **Divide em trechos** (`Knowledge::Chunker`): até 1.200 caracteres, cortando entre parágrafos, senão entre linhas, senão entre palavras (só uma palavra maior que um trecho é cortada no meio). Cada trecho começa com os ~200 últimos caracteres do anterior (a partir de um limite de palavra). Em planilhas (só fontes XLSX; em TXT, DOCX e PDF uma linha `Planilha:` é texto comum), a linha `Planilha: <nome>` e o cabeçalho se repetem no início de cada trecho da aba (uma aba começa depois de uma linha em branco, como o `Media::XlsxText` escreve; uma linha cuja primeira célula começa com "Planilha: " continua sendo linha), e as linhas nunca são cortadas entre trechos, então não há sobreposição (ela só repetiria linhas). No máximo 2.000 trechos por fonte.
+3. **Gera os embeddings** (`Knowledge::Embedder`) com o `embedding_model` da conta, em lotes de 64 trechos por chamada, pedindo 1.536 dimensões. O texto enviado é o título da fonte + o trecho (contexto); o `content` gravado é só o trecho.
+4. **Troca os trechos** (`AutomatoAgents::KnowledgeChunk`: `content`, `position`, `embedding vector(1536)` e `embedding_model`) numa transação, com a fonte travada (dois reprocessamentos não misturam trechos), e marca a fonte `ready` com `chunks_count`, `embedding_model` e `processed_at`.
+
+- **Status:** `pending` (na fila), `processing`, `ready` ou `failed`. A página da fonte mostra o status, o erro, os trechos, o modelo, a data e os primeiros 5.000 caracteres do texto extraído.
+- **Falha:** qualquer erro marca a fonte `failed` com a classe e a mensagem do erro, é reportado ao `ChatwootExceptionTracker` e **mantém os trechos anteriores**. Não há retry: *Reprocessar* roda de novo, extraindo o texto outra vez.
+- **Fonte apagada no meio** da ingestão: o job sai em silêncio. **Fonte editada no meio**, ou **modelo de embedding da conta trocado no meio:** o job em andamento desiste e vale o enfileirado pela mudança (a edição ou a reindexação).
+- **Índices** (para a busca da 1.6): HNSW em `embedding` (`vector_cosine_ops`) e GIN de full-text em português (`to_tsvector('portuguese', content)`).
+- **Apagar:** a fonte vai com os trechos e o arquivo. Uma equipe apagada (só a que nunca rodou) leva a sua base.
+
+**Configurações** (Super Admin → *Contas com agentes de IA*):
+- `embedding_model`: padrão `openai/text-embedding-3-small` (1.536 dimensões; a coluna é `vector(1536)`, então o modelo precisa aceitar `dimensions: 1536`);
+- `knowledge_pdf_engine`: `mistral-ocr` (padrão, lê PDF escaneado) ou `cloudflare-ai` (grátis, sem OCR). `native` não serve: não devolve a anotação com o texto;
+- `knowledge_max_file_mb`: de 1 a 20 MB, padrão 20.
+
+**Reindexação:** trocar o `embedding_model` da conta enfileira o `Knowledge::ReindexJob`, que volta todas as fontes da conta a `pending` (por id, sem carregar os textos) e as enfileira em lotes de 100, **reaproveitando o texto extraído** (sem pagar o OCR de novo). Vetores de modelos diferentes não se comparam, então a base inteira é refeita. **Risco aceito:** uma fonte que nunca teve texto (por exemplo, um PDF que falhou sem anotação) é extraída de novo, pagando o OCR outra vez, a cada troca de modelo.
+
+**Custos** (todos no ledger, com a equipe):
+- OCR do PDF: `kind` `ocr`, com o `usage.cost` informado (já inclui a taxa do OCR: ~US$ 2 por mil páginas na Mistral; US$ 0,004 por um PDF escaneado de 2 páginas no spike);
+- embeddings: `kind` `embedding`, um registro por chamada (US$ 0,02 por milhão de tokens no `text-embedding-3-small`: uma fonte de 1 milhão de caracteres custa menos de US$ 0,01).
+
+**Onde roda:** `IngestJob` e `ReindexJob` vão para a fila `automato_agents_knowledge`. Quem a processa é uma *capsule* do Sidekiq 7 com **uma thread**, registrada só no worker dos agentes (`chatwoot-agents`, `sidekiq -q automato_agents -c 3 -t 8`). O registro está em `AutomatoAgents::KnowledgeCapsule`, chamado por `config/initializers/automato_agents.rb`.
+- **Por quê:** a ingestão não usa as 3 threads dos turnos nem as do Sidekiq principal, que recebe toda mensagem do WhatsApp (`Webhooks::WhatsappEventsJob`) e envia toda resposta. Também roda **uma ingestão por vez**: dez PDFs ou a reindexação de uma base inteira esperam em fila, sem atrasar o atendimento. O `config/sidekiq.yml` não lista a fila, então o Sidekiq principal nunca a pega.
+- **Como o worker é reconhecido:** pelas filas do processo. O `Sidekiq::CLI#parse` aplica o `-q` na capsule padrão antes de o `CLI#run` carregar o Rails, então as filas já estão definidas quando os blocos `configure_server` rodam. O processo que tem `automato_agents` nas filas ganha a capsule; nenhuma variável nova. Conferido subindo os dois comandos: o worker dos agentes lista `automato_agents` e `automato_agents_knowledge`; o principal, só as filas do `sidekiq.yml`.
+- **Chave do OpenRouter:** só o `chatwoot-agents` precisa da `AUTOMATO_AGENTS_OPENROUTER_API_KEY` (a mesma dos turnos). O `chatwoot-sidekiq` não precisa dela para a base.
+- **Pool do banco:** o `config/database.yml` dimensiona o pool pelo `SIDEKIQ_CONCURRENCY` (padrão 10) nos processos Sidekiq. No `chatwoot-agents`, ele precisa cobrir as threads do `-c` mais a da capsule: pelo menos 4 com `-c 3`. A capsule do `sidekiq_alive` (2 threads) não usa o banco. Com a variável ausente (padrão 10), sobra folga. Não a defina com 3 nesse serviço.
+- **`chatwoot-agents` parado:** as fontes ficam `pending` e os jobs esperam na fila do Redis até o serviço voltar. O `ReconcileJob` só mexe em fontes `processing`, não em `pending`.
+- **Deploy no meio de um OCR:** o worker espera só 8 s ao parar (`-t 8`). Um job interrompido volta para a fila e roda de novo, pagando o OCR outra vez. Se o processo for morto, o job se perde: a fonte fica `processing` até o `ReconcileJob` marcá-la `failed` (15 min), e aí o operador clica em *Reprocessar*.
+- **Tempos:** a leitura de PDF tem timeout de 180 s e nenhum retry (o OCR já cobrado não é pago duas vezes); cada chamada de embedding, 60 s e um retry (`OpenRouterProvider#knowledge_pdf_context` e `#embedding_context`).
+
+**Riscos aceitos:**
+- **Conta apagada:** a exclusão de conta é do upstream (`Account#destroy`) e não conhece a base. As fontes e os trechos saem por cascade no banco, mas os anexos, blobs e arquivos do Active Storage ficam no storage. São documentos do cliente retidos depois da exclusão da conta, o que pesa na **LGPD**. Até haver uma limpeza (job ou passo no fluxo de exclusão), apague as fontes da conta pelo Super Admin antes de excluir a conta.
+- **Reindexação de fontes sem texto** paga a extração de novo (ver *Reindexação*).

@@ -27,6 +27,14 @@ class AutomatoAgents::Llm::OpenRouterProvider
   RETRY_MAX_INTERVAL = 5
   # A transcription or a PDF read answers in one longer response: a longer timeout, no retry.
   MEDIA_REQUEST_TIMEOUT = 30
+  # Knowledge base ingestion (AutomatoAgents::Knowledge::IngestJob) runs outside any turn and
+  # lock, in the one-thread knowledge capsule of the agents worker (AutomatoAgents::KnowledgeCapsule),
+  # holding that thread while it waits.
+  # - Reading a PDF of the base (up to 20 MB, OCR billed per page) answers once the whole file is
+  #   read: a long timeout and no retry, so an OCR already billed is not paid twice.
+  # - An embedding call (64 chunks at most) answers in a few seconds: one retry.
+  KNOWLEDGE_PDF_REQUEST_TIMEOUT = 180
+  EMBEDDING_REQUEST_TIMEOUT = 60
 
   def initialize(account:)
     @account = account
@@ -39,6 +47,16 @@ class AutomatoAgents::Llm::OpenRouterProvider
   # For the calls that turn media into text (AutomatoAgents::Media::Converter).
   def media_context
     build_context(request_timeout: MEDIA_REQUEST_TIMEOUT, max_retries: 0)
+  end
+
+  # For reading the PDFs of the knowledge base (AutomatoAgents::Knowledge::Extractor).
+  def knowledge_pdf_context
+    build_context(request_timeout: KNOWLEDGE_PDF_REQUEST_TIMEOUT, max_retries: 0)
+  end
+
+  # For the embeddings of the knowledge base (AutomatoAgents::Knowledge::Embedder).
+  def embedding_context
+    build_context(request_timeout: EMBEDDING_REQUEST_TIMEOUT, max_retries: MAX_RETRIES)
   end
 
   private

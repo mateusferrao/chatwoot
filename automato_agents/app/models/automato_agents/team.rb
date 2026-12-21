@@ -30,6 +30,9 @@ class AutomatoAgents::Team < ApplicationRecord
   # Versions are immutable (readonly), so they go with a destroyed team in SQL; the foreign key
   # clears active_version_id as they go.
   has_many :agent_versions, class_name: 'AutomatoAgents::AgentVersion', dependent: :delete_all, inverse_of: :team
+  # The knowledge base goes with a destroyed team (one that never ran, see runs above), its files
+  # purged.
+  has_many :knowledge_sources, class_name: 'AutomatoAgents::KnowledgeSource', dependent: :destroy, inverse_of: :team
   # The agent configuration the turns use; nil until the first version is saved (default agent).
   belongs_to :active_version, class_name: 'AutomatoAgents::AgentVersion', optional: true
 

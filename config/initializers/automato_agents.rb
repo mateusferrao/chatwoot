@@ -6,6 +6,13 @@ Rails.application.config.to_prepare do
   AsyncDispatcher.prepend(AutomatoAgents::AsyncDispatcherExtension)
 end
 
+# Automato fork: the knowledge base ingestion runs in a capsule of one thread of the agents worker
+# only (AutomatoAgents::KnowledgeCapsule). After initialize, so the module autoloads; still before
+# Sidekiq::CLI#run starts the capsules.
+Rails.application.config.after_initialize do
+  Sidekiq.configure_server { |config| AutomatoAgents::KnowledgeCapsule.register(config) }
+end
+
 # Automato fork: the agents layer safety net (AutomatoAgents::ReconcileJob). Registered here
 # instead of config/schedule.yml to keep the upstream file untouched. sidekiq-cron 2.4 only
 # knows the sources "schedule" and "dynamic" (Sidekiq::Cron::Job#initialize), so this job is

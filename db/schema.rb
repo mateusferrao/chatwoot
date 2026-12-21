@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_16_214845) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_21_131615) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -346,6 +346,9 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_16_214845) do
     t.string "media_model", default: "google/gemini-2.5-flash-lite", null: false
     t.string "pdf_engine", default: "native", null: false
     t.integer "media_max_file_mb", default: 15, null: false
+    t.string "embedding_model", default: "openai/text-embedding-3-small", null: false
+    t.string "knowledge_pdf_engine", default: "mistral-ocr", null: false
+    t.integer "knowledge_max_file_mb", default: 20, null: false
     t.index ["account_id"], name: "index_automato_agents_account_settings_on_account_id", unique: true
   end
 
@@ -382,6 +385,41 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_16_214845) do
     t.index ["account_id"], name: "index_automato_agents_conversation_states_on_account_id"
     t.index ["conversation_id"], name: "index_automato_agents_conversation_states_on_conversation_id", unique: true
     t.index ["team_id"], name: "index_automato_agents_conversation_states_on_team_id"
+  end
+
+  create_table "automato_agents_knowledge_chunks", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.bigint "team_id", null: false
+    t.bigint "knowledge_source_id", null: false
+    t.integer "position", null: false
+    t.text "content", null: false
+    t.vector "embedding", limit: 1536
+    t.string "embedding_model"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "to_tsvector('portuguese'::regconfig, content)", name: "index_automato_agents_knowledge_chunks_on_content_fts", using: :gin
+    t.index ["account_id"], name: "index_automato_agents_knowledge_chunks_on_account_id"
+    t.index ["embedding"], name: "index_automato_agents_knowledge_chunks_on_embedding", opclass: :vector_cosine_ops, using: :hnsw
+    t.index ["knowledge_source_id"], name: "index_automato_agents_knowledge_chunks_on_knowledge_source_id"
+    t.index ["team_id"], name: "index_automato_agents_knowledge_chunks_on_team_id"
+  end
+
+  create_table "automato_agents_knowledge_sources", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.bigint "team_id", null: false
+    t.string "kind", null: false
+    t.string "title", null: false
+    t.text "answer"
+    t.string "status", default: "pending", null: false
+    t.text "error_message"
+    t.text "extracted_text"
+    t.integer "chunks_count", default: 0, null: false
+    t.string "embedding_model"
+    t.datetime "processed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_automato_agents_knowledge_sources_on_account_id"
+    t.index ["team_id"], name: "index_automato_agents_knowledge_sources_on_team_id"
   end
 
   create_table "automato_agents_runs", force: :cascade do |t|
@@ -2021,6 +2059,11 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_16_214845) do
   add_foreign_key "automato_agents_conversation_states", "accounts", on_delete: :cascade
   add_foreign_key "automato_agents_conversation_states", "automato_agents_teams", column: "team_id", on_delete: :cascade
   add_foreign_key "automato_agents_conversation_states", "conversations", on_delete: :cascade
+  add_foreign_key "automato_agents_knowledge_chunks", "accounts", on_delete: :cascade
+  add_foreign_key "automato_agents_knowledge_chunks", "automato_agents_knowledge_sources", column: "knowledge_source_id", on_delete: :cascade
+  add_foreign_key "automato_agents_knowledge_chunks", "automato_agents_teams", column: "team_id", on_delete: :cascade
+  add_foreign_key "automato_agents_knowledge_sources", "accounts", on_delete: :cascade
+  add_foreign_key "automato_agents_knowledge_sources", "automato_agents_teams", column: "team_id", on_delete: :cascade
   add_foreign_key "automato_agents_runs", "accounts", on_delete: :cascade
   add_foreign_key "automato_agents_runs", "automato_agents_teams", column: "team_id", on_delete: :cascade
   add_foreign_key "automato_agents_runs", "conversations", on_delete: :cascade

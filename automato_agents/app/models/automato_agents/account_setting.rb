@@ -8,9 +8,12 @@
 #  cheaper_model           :string           default("google/gemini-2.5-flash-lite"), not null
 #  debounce_seconds        :integer          default(8), not null
 #  default_model           :string           default("google/gemini-3.1-flash-lite"), not null
+#  embedding_model         :string           default("openai/text-embedding-3-small"), not null
 #  enabled                 :boolean          default(FALSE), not null
 #  fallback_message        :text             default("Desculpe, tive um problema por aqui. Vou te passar para alguém da nossa equipe."), not null
 #  history_messages_limit  :integer          default(20), not null
+#  knowledge_max_file_mb   :integer          default(20), not null
+#  knowledge_pdf_engine    :string           default("mistral-ocr"), not null
 #  media_max_file_mb       :integer          default(15), not null
 #  media_model             :string           default("google/gemini-2.5-flash-lite"), not null
 #  monthly_budget_brl      :decimal(12, 2)
@@ -33,6 +36,9 @@ class AutomatoAgents::AccountSetting < ApplicationRecord
   # AutomatoAgents::Media::Converter): native (the media model reads the file, cheapest),
   # mistral-ocr (OCR billed per page) and cloudflare-ai.
   PDF_ENGINES = %w[native mistral-ocr cloudflare-ai].freeze
+  # Engines that read the PDFs of the knowledge base (AutomatoAgents::Knowledge::Extractor): the
+  # text comes from the file-parser annotation, which native does not return.
+  KNOWLEDGE_PDF_ENGINES = %w[mistral-ocr cloudflare-ai].freeze
 
   belongs_to :account
 
@@ -52,17 +58,30 @@ class AutomatoAgents::AccountSetting < ApplicationRecord
   validates :media_model, presence: true
   validates :pdf_engine, inclusion: { in: PDF_ENGINES }
   validates :media_max_file_mb, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 20 }
+  # The knowledge base: the embedding model of its chunks (changing it reindexes the account
+  # sources, see AutomatoAgents::Knowledge::ReindexJob), the engine that reads its PDFs and its
+  # largest file.
+  validates :embedding_model, presence: true
+  validates :knowledge_pdf_engine, inclusion: { in: KNOWLEDGE_PDF_ENGINES }
+  validates :knowledge_max_file_mb, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 20 }
   # Checked before the module is enabled, so the teams are never left enabled with their links
   # inactive. Disabling is not checked: it must always work.
   validate :teams_servable, if: -> { enabled? && will_save_change_to_enabled? }
 
   after_commit :provision_teams, if: :saved_change_to_enabled?, on: [:create, :update]
+  after_commit :reindex_knowledge, if: :saved_change_to_embedding_model?, on: [:create, :update]
 
   def self.for(account)
     find_or_initialize_by(account_id: account.id)
   end
 
   private
+
+  # The chunks of the account were embedded with another model, so its vectors no longer compare
+  # with the ones of the questions.
+  def reindex_knowledge
+    AutomatoAgents::Knowledge::ReindexJob.perform_later(account_id)
+  end
 
   def teams_servable
     AutomatoAgents::Team.where(account_id: account_id, enabled: true).includes(inboxes: :agent_bot_inbox).find_each do |team|

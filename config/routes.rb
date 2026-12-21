@@ -849,6 +849,9 @@ Rails.application.routes.draw do
         resources :agent_versions, only: [:index, :show, :new, :create] do
           post :restore, on: :member
         end
+        resources :knowledge_sources do
+          post :reprocess, on: :member
+        end
       end
       resources :platform_banners
       resource :instance_status, only: [:show]

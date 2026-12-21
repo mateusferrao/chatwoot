@@ -12,6 +12,9 @@ en:
       automato_agents/agent_version:
         one: 'Agent version'
         other: 'Agent versions'
+      automato_agents/knowledge_source:
+        one: 'Knowledge base'
+        other: 'Knowledge base'
     attributes:
       automato_agents/account_setting:
         account: 'Account'
@@ -30,6 +33,9 @@ en:
         media_model: 'Media model (audio, image and PDF)'
         pdf_engine: 'PDF engine'
         media_max_file_mb: 'Largest media file (MB)'
+        embedding_model: 'Knowledge base embedding model (changing it reindexes the base)'
+        knowledge_pdf_engine: 'Knowledge base PDF reader'
+        knowledge_max_file_mb: 'Largest knowledge base file (MB)'
         created_at: 'Created at'
         updated_at: 'Updated at'
       automato_agents/team:
@@ -57,6 +63,21 @@ en:
         note: 'Note'
         author: 'Author'
         created_at: 'Saved at'
+      automato_agents/knowledge_source:
+        team: 'Team'
+        account: 'Account'
+        kind: 'Kind'
+        title: 'Title (the question, in a FAQ)'
+        answer: 'Answer (FAQ only)'
+        file: 'File (PDF, DOCX, XLSX, TXT or CSV)'
+        status: 'Status'
+        error_message: 'Error'
+        chunks_count: 'Chunks'
+        embedding_model: 'Embedding model'
+        processed_at: 'Processed at'
+        extracted_text: 'Extracted text (first 5,000 characters)'
+        created_at: 'Created at'
+        updated_at: 'Updated at'
     errors:
       models:
         automato_agents/team:
@@ -67,6 +88,14 @@ en:
               other_account: 'must belong to the same account as the team'
             active_version:
               other_team: 'must be a version of this team'
+        automato_agents/knowledge_source:
+          attributes:
+            team:
+              other_account: 'must belong to the account of the source'
+            file:
+              not_allowed_in_faq: 'is not used by a FAQ: remove it or pick the File kind'
+              unsupported_type: 'must be a PDF, DOCX, XLSX, TXT or CSV file'
+              too_large: 'must be at most %{max_mb} MB'
         automato_agents/team_inbox:
           attributes:
             inbox:
@@ -95,6 +124,13 @@ en:
         note: 'Note'
         author: 'Author'
         created_at: 'Saved at'
+      automato_agents__knowledge_source:
+        team: 'Team'
+        title: 'Title'
+        kind: 'Kind'
+        status: 'Status'
+        chunks_count: 'Chunks'
+        processed_at: 'Processed at'
   automato_agents:
     errors:
       inbox_linked_to_another_bot: "The inbox '%{inbox}' is already linked to another bot. Remove that link before adding the inbox to an agent team."
@@ -104,6 +140,14 @@ en:
       native: 'Built-in model reader (cheapest)'
       mistral-ocr: 'Mistral OCR (US$ 2 per 1,000 pages)'
       cloudflare-ai: 'Cloudflare AI (free, no OCR)'
+    knowledge_source_kinds:
+      file: 'File'
+      faq: 'FAQ'
+    knowledge_source_statuses:
+      pending: 'Pending'
+      processing: 'Processing'
+      ready: 'Ready'
+      failed: 'Failed'
     budget_policies:
       handoff: 'Hand off to humans'
       cheaper_model: 'Answer with the cheaper model'
@@ -119,6 +163,14 @@ en:
         version: 'Version %{number}: %{name}'
         configure: 'Configure agent'
         versions: 'Versions'
+        knowledge: 'Knowledge base'
+      knowledge_sources:
+        reprocess: 'Reprocess'
+        reprocess_confirm: 'Extract the text again and rebuild the chunks of this source?'
+        reprocessing: 'Reprocessing: the source will be ready in a few moments.'
+        no_file: 'No file'
+        stuck: 'Interrupted: still processing after %{minutes} minutes (the worker probably restarted). Click Reprocess to try again.'
+        file_hint: 'PDF (read with OCR), DOCX, XLSX, TXT or CSV, up to the account limit. A FAQ needs no file.'
       team_inboxes:
         none: 'No inboxes'
         empty: 'This account has no inboxes yet.'

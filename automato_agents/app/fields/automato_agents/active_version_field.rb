@@ -1,7 +1,7 @@
 require 'administrate/field/base'
 
 # The active agent version of a team, on the team page, with the links to configure the agent
-# (a new version, prefilled with the active one) and to the team versions.
+# (a new version, prefilled with the active one), to the team versions and to its knowledge base.
 class AutomatoAgents::ActiveVersionField < Administrate::Field::Base
   def self.searchable?
     false

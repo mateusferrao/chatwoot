@@ -3,7 +3,9 @@
 # - a run left `running` (the worker was killed mid-turn, so its ensure never ran) is closed as failed;
 # - a conversation pending on a team bot whose customer has waited too long without an answer (the
 #   turn was lost: agents service down, job retries exhausted) goes to humans with the fallback
-#   message, instead of waiting unseen.
+#   message, instead of waiting unseen;
+# - a knowledge source left `processing` (the worker of its ingestion was killed or lost the job in
+#   a deploy) is failed, telling the operator to reprocess it.
 class AutomatoAgents::ReconcileJob < ApplicationJob
   queue_as :scheduled_jobs
 
@@ -12,10 +14,15 @@ class AutomatoAgents::ReconcileJob < ApplicationJob
   # Longer than the longest debounce (60 s) plus the slowest turn (~170 s), so a live turn is
   # never preempted.
   STALLED_CONVERSATION_AFTER = 5.minutes
+  # An ingestion takes a few minutes at most (a PDF read times out at 180 s,
+  # AutomatoAgents::Llm::OpenRouterProvider).
+  STUCK_SOURCE_AFTER = 15.minutes
+  STUCK_SOURCES_PER_RUN = 100
 
   def perform
     close_abandoned_runs
     hand_off_stalled_conversations
+    fail_stuck_knowledge_sources
   end
 
   private
@@ -25,6 +32,18 @@ class AutomatoAgents::ReconcileJob < ApplicationJob
       run.update!(status: 'failed', finished_at: Time.current, error_class: 'Abandoned',
                   error_message: "still running after #{ABANDONED_RUN_AFTER.inspect}")
     end
+  end
+
+  # By id, without loading the sources (their extracted texts reach 1M characters). An ingestion
+  # still running after this finishes normally and marks its source ready.
+  def fail_stuck_knowledge_sources
+    stuck = AutomatoAgents::KnowledgeSource.where(status: 'processing', updated_at: ...STUCK_SOURCE_AFTER.ago)
+    ids = stuck.order(:id).limit(STUCK_SOURCES_PER_RUN).ids
+    return if ids.empty?
+
+    Rails.logger.warn("[AutomatoAgents] stuck knowledge sources failed ids=#{ids.join(',')}")
+    message = I18n.t('automato_agents.super_admin.knowledge_sources.stuck', minutes: STUCK_SOURCE_AFTER.in_minutes.to_i)
+    AutomatoAgents::KnowledgeSource.where(id: ids).update_all(status: 'failed', error_message: message, updated_at: Time.current) # rubocop:disable Rails/SkipsModelValidations
   end
 
   # Every team with a bot, enabled or not: a conversation of a disabled team is handed off too.

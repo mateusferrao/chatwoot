@@ -100,19 +100,27 @@ class AutomatoAgents::Media::Kind
   def self.file_kind(attachment)
     content_type = content_type(attachment)
     return if content_type.nil?
-    return :pdf if content_type == PDF_CONTENT_TYPE
 
-    office_kind = office_kind(attachment, content_type)
-    return office_kind if office_kind
-
-    :text if TEXT_CONTENT_TYPES.include?(content_type) || TEXT_EXTENSIONS.include?(extension(attachment))
+    document_kind(content_type, extension(attachment))
   end
   private_class_method :file_kind
 
-  def self.office_kind(attachment, content_type)
+  # The kind of a document file (:pdf, :docx, :xlsx or :text; nil when it is not supported) by
+  # its content type (without parameters, downcased) and file extension (without the dot,
+  # downcased). Also used by the knowledge base (AutomatoAgents::KnowledgeSource).
+  def self.document_kind(content_type, extension)
+    return :pdf if content_type == PDF_CONTENT_TYPE
+
+    office_kind = office_kind(content_type, extension)
+    return office_kind if office_kind
+
+    :text if TEXT_CONTENT_TYPES.include?(content_type) || TEXT_EXTENSIONS.include?(extension)
+  end
+
+  def self.office_kind(content_type, extension)
     return OFFICE_CONTENT_TYPES[content_type] if OFFICE_CONTENT_TYPES.key?(content_type)
 
-    OFFICE_EXTENSIONS[extension(attachment)] if GENERIC_CONTENT_TYPES.include?(content_type)
+    OFFICE_EXTENSIONS[extension] if GENERIC_CONTENT_TYPES.include?(content_type)
   end
   private_class_method :office_kind
 

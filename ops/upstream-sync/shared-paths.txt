@@ -14,10 +14,11 @@
 
 # Carrega automato_agents/ (camada de agentes) via eager_load_paths, logo após as linhas do enterprise/
 config/application.rb
-# Super Admin das equipes de agentes: bloco "namespace :automato_agents" (contas, equipes e versões do agente) dentro de super_admin
+# Super Admin das equipes de agentes: bloco "namespace :automato_agents" (contas, equipes, versões do agente e base de
+# conhecimento) dentro de super_admin
 config/routes.rb
-# Ícones de navegação das telas de agentes ('automato_agents/account_settings', 'automato_agents/teams' e
-# 'automato_agents/agent_versions' em NAV_ICONS)
+# Ícones de navegação das telas de agentes ('automato_agents/account_settings', 'automato_agents/teams',
+# 'automato_agents/agent_versions' e 'automato_agents/knowledge_sources' em NAV_ICONS)
 app/helpers/super_admin/navigation_helper.rb
 # create_commands: nome do recurso via display_resource_name e "tr('/', '_')" na rota (recurso com namespace,
 # automato_agents/teams); sem isso toda página do Super Admin dá 500
@@ -25,3 +26,5 @@ app/helpers/super_admin/command_bar_helper.rb
 # Gem rubyzip (leitura de DOCX/XLSX enviados aos agentes): bloco "Fork Automato" logo depois do ruby_llm.
 # Depois do sync, confira se o Gemfile.lock ainda tem o rubyzip (ver theirs-paths.txt).
 Gemfile
+# Exceção GHSA-gp6v-qjfx-hrxc (jwt 2.x, risco aceito) no fim da lista ignore
+.bundler-audit.yml
