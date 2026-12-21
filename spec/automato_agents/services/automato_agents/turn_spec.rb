@@ -122,6 +122,29 @@ RSpec.describe AutomatoAgents::Turn do
   end
 
   describe 'answering the customer' do
+    context 'when the agent answers with a markdown table' do
+      let(:agent_reply) { "Nossos planos:\n\n| Plano | Preço |\n| --- | --- |\n| Mensal | R$ 100 |" }
+
+      it 'sends the table as a list, which WhatsApp can show' do
+        deliver('Quais são os planos?')
+        run_scheduled_turns
+
+        expect(bot_replies.map(&:content)).to eq(["Nossos planos:\n\n- Plano: Mensal; Preço: R$ 100"])
+      end
+    end
+
+    context 'when the agent answer is above the WhatsApp limit' do
+      let(:agent_reply) { "#{'a' * 3_000}\n\n#{'b' * 3_000}" }
+
+      it 'sends it in messages within the limit, in order, each recorded in the run' do
+        deliver('Me explica tudo?')
+        run_scheduled_turns
+
+        expect(bot_replies.map(&:content)).to eq(['a' * 3_000, 'b' * 3_000])
+        expect(AutomatoAgents::Run.sole.steps.where(kind: 'message_sent').count).to eq(2)
+      end
+    end
+
     it 'replies as the team AgentBot with the agent output in a succeeded run' do
       deliver('Vocês abrem no sábado?')
       run_scheduled_turns
