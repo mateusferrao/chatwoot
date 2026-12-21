@@ -19,6 +19,8 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     # decimals typed as text, the input the Super Admin styles (blank budget: no budget)
     monthly_budget_brl: Field::String.with_options(searchable: false),
     usd_brl_rate: Field::String.with_options(searchable: false),
+    spread_percent: Field::String.with_options(searchable: false),
+    monthly_spend: AutomatoAgents::MonthlySpendField,
     budget_policy: AutomatoAgents::TranslatedSelectField.with_options(
       collection: AutomatoAgents::AccountSetting::BUDGET_POLICIES, i18n_scope: 'automato_agents.budget_policies'
     ),
@@ -57,8 +59,10 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     default_model
     cheaper_model
     fallback_message
+    monthly_spend
     monthly_budget_brl
     usd_brl_rate
+    spread_percent
     budget_policy
     budget_exceeded_message
     unsupported_input_message
@@ -84,6 +88,7 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     fallback_message
     monthly_budget_brl
     usd_brl_rate
+    spread_percent
     budget_policy
     budget_exceeded_message
     unsupported_input_message

@@ -1,0 +1,122 @@
+<%# The AI costs report: the filters, the totals of the period and the same sums by kind, origin and account (this one only for all the accounts). %>
+<%
+  scope = "automato_agents.super_admin.usage_reports"
+  totals = report.totals
+  groups = [
+    [:by_kind, t("#{scope}.kind"), report.by_kind.map { |row| [t("automato_agents.usage_kinds.#{row.key}"), row] }],
+    [:by_origin, t("#{scope}.origin"), report.by_origin.map { |row| [t("automato_agents.usage_origins.#{row.key}"), row] }]
+  ]
+  unless account
+    period = { from: report.days.first.iso8601, to: report.days.last.iso8601 }
+    account_rows = report.by_account.map do |row|
+      account_id, name = row.key
+      [link_to(name, super_admin_automato_agents_usage_reports_path(account_id: account_id, **period)), row]
+    end
+    groups << [:by_account, t("#{scope}.account"), account_rows]
+  end
+%>
+<% content_for(:title) { display_resource_name("automato_agents/usage_reports") } %>
+
+<%= render "page_header",
+           title: content_for(:title),
+           description: t("#{scope}.description", account: account&.name || t("#{scope}.all_accounts"),
+                                                  from: l(report.days.first), to: l(report.days.last)) %>
+
+<%= form_tag super_admin_automato_agents_usage_reports_path, method: :get, class: "mb-4 flex flex-wrap items-center gap-x-3 gap-y-2" do %>
+  <div class="min-w-40">
+    <%= select_tag :account_id,
+                   options_from_collection_for_select(accounts, :id, :name, account&.id),
+                   include_blank: t("#{scope}.all_accounts"),
+                   class: ui(:select), aria: { label: t("#{scope}.account") } %>
+  </div>
+  <div class="min-w-40">
+    <%= date_field_tag :from, report.days.first.iso8601, class: ui(:input), aria: { label: t("#{scope}.from") }, title: t("#{scope}.from") %>
+  </div>
+  <div class="min-w-40">
+    <%= date_field_tag :to, report.days.last.iso8601, class: ui(:input), aria: { label: t("#{scope}.to") }, title: t("#{scope}.to") %>
+  </div>
+  <%= render "button", label: t("#{scope}.filter"), variant: :secondary, type: :submit %>
+<% end %>
+
+<div class="space-y-6">
+  <%= render "card", title: t("#{scope}.totals") do %>
+    <dl class="-mb-px grid grid-cols-1 px-4 sm:grid-cols-2 sm:gap-x-8 xl:grid-cols-3">
+      <%= render "attribute", label: t("#{scope}.calls") do %>
+        <span class="tabular-nums"><%= number_with_delimiter(totals.calls) %></span>
+      <% end %>
+      <%= render "attribute", label: t("#{scope}.input_tokens") do %>
+        <span class="tabular-nums"><%= number_with_delimiter(totals.input_tokens) %></span>
+      <% end %>
+      <%= render "attribute", label: t("#{scope}.output_tokens") do %>
+        <span class="tabular-nums"><%= number_with_delimiter(totals.output_tokens) %></span>
+      <% end %>
+      <%= render "attribute", label: t("#{scope}.cost_usd") do %>
+        <span class="tabular-nums"><%= usage_usd(totals.cost_usd) %></span>
+      <% end %>
+      <%= render "attribute", label: t("#{scope}.billed_brl") do %>
+        <span class="tabular-nums"><%= usage_brl(totals.billed_brl) %></span>
+      <% end %>
+      <%= render "attribute", label: t("#{scope}.margin_brl") do %>
+        <span class="tabular-nums"><%= usage_brl(totals.margin_brl) %></span>
+      <% end %>
+      <%= render "attribute", label: t("#{scope}.unknown_cost_calls") do %>
+        <% if totals.unknown_cost_calls.positive? %>
+          <%= render "badge", label: number_with_delimiter(totals.unknown_cost_calls), tone: :warning %>
+          <span class="text-label-small text-n-slate-11"><%= t("#{scope}.unknown_cost_hint") %></span>
+        <% else %>
+          <span class="tabular-nums">0</span>
+        <% end %>
+      <% end %>
+      <%= render "attribute", label: t("#{scope}.unbilled_calls") do %>
+        <% if totals.unbilled_calls.positive? %>
+          <%= render "badge", label: number_with_delimiter(totals.unbilled_calls), tone: :danger %>
+          <span class="text-label-small text-n-slate-11"><%= t("#{scope}.unbilled_hint") %></span>
+        <% else %>
+          <span class="tabular-nums">0</span>
+        <% end %>
+      <% end %>
+    </dl>
+    <p class="px-4 py-3 text-label-small text-n-slate-11"><%= t("#{scope}.margin_note") %></p>
+  <% end %>
+
+  <% groups.each do |key, column, rows| %>
+    <%= render "card", title: t("#{scope}.#{key}") do %>
+      <% if rows.empty? %>
+        <p class="px-4 py-3 text-body-main text-n-slate-11"><%= t("#{scope}.empty") %></p>
+      <% else %>
+        <div class="overflow-x-auto">
+          <%= render "table", caption: t("#{scope}.#{key}") do %>
+            <thead>
+              <tr>
+                <th><%= column %></th>
+                <th><%= t("#{scope}.calls") %></th>
+                <th><%= t("#{scope}.input_tokens") %></th>
+                <th><%= t("#{scope}.output_tokens") %></th>
+                <th><%= t("#{scope}.cost_usd") %></th>
+                <th><%= t("#{scope}.billed_brl") %></th>
+                <th><%= t("#{scope}.margin_brl") %></th>
+                <th><%= t("#{scope}.unknown_cost_calls") %></th>
+              </tr>
+            </thead>
+            <tbody>
+              <% rows.each do |label, row| %>
+                <tr>
+                  <td><%= label %></td>
+                  <td class="tabular-nums"><%= number_with_delimiter(row.calls) %></td>
+                  <td class="tabular-nums"><%= number_with_delimiter(row.input_tokens) %></td>
+                  <td class="tabular-nums"><%= number_with_delimiter(row.output_tokens) %></td>
+                  <td class="whitespace-nowrap tabular-nums"><%= usage_usd(row.cost_usd) %></td>
+                  <td class="whitespace-nowrap tabular-nums"><%= usage_brl(row.billed_brl) %></td>
+                  <td class="whitespace-nowrap tabular-nums"><%= usage_brl(row.margin_brl) %></td>
+                  <td class="tabular-nums">
+                    <%= row.unknown_cost_calls.positive? ? render("badge", label: number_with_delimiter(row.unknown_cost_calls), tone: :warning) : 0 %>
+                  </td>
+                </tr>
+              <% end %>
+            </tbody>
+          <% end %>
+        </div>
+      <% end %>
+    <% end %>
+  <% end %>
+</div>

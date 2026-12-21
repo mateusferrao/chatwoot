@@ -15,7 +15,7 @@
 # Carrega automato_agents/ (camada de agentes) via eager_load_paths, logo após as linhas do enterprise/
 config/application.rb
 # Super Admin das equipes de agentes: bloco "namespace :automato_agents" (contas, equipes, versões do agente, base de
-# conhecimento, turnos e playground) dentro de super_admin
+# conhecimento, turnos, playground e custos de IA) dentro de super_admin
 config/routes.rb
 # Ícones de navegação das telas de agentes: NAV_ICONS termina com ".merge(AutomatoAgents::SUPER_ADMIN_NAV_ICONS)"
 # (os ícones ficam em automato_agents/app/models/automato_agents.rb)

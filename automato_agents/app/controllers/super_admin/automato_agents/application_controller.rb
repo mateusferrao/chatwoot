@@ -5,6 +5,11 @@ class SuperAdmin::AutomatoAgents::ApplicationController < SuperAdmin::Applicatio
 
   private
 
+  # The filters of the read-only lists take single values: anything else (from[]=, from[a]=) is a 422.
+  def require_scalar_params(*keys)
+    head :unprocessable_entity unless keys.all? { |key| params[key].nil? || params[key].is_a?(String) }
+  end
+
   # Saves in a transaction of its own, so the commit callbacks (provisioning when enabled
   # changes) run once the save is final, then runs the block (more provisioning). Validations
   # catch the conflicts first. A failure before saving (assigning inbox_ids writes the team

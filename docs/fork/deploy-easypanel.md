@@ -144,4 +144,5 @@ Sinais de que precisa de VPS maior: fila do Sidekiq acumulando (Super Admin → 
 2. Actions → **Fork - imagem CE** → *Run workflow* na `main`.
 3. **Backup do Postgres** antes de atualizar.
 4. Easypanel: troque a tag da imagem no `chatwoot-rails` **e** no `chatwoot-sidekiq` → Deploy. O `db:chatwoot_prepare` aplica as migrations.
+   - **Release com migration que muda o que o `chatwoot-agents` grava** (ex.: as colunas de cobrança do ledger, fatia 1.11): pare o `chatwoot-agents`; troque a imagem do `chatwoot-rails` e espere o deploy (que migra); só então suba o `chatwoot-agents` e o `chatwoot-sidekiq` na imagem nova. Os jobs dos agentes esperam no Redis enquanto ele está parado. Mantenha a parada curta (o `ReconcileJob` passa para humanos as conversas sem resposta há mais de 5 min). Por quê e como conferir: [`automato_agents/README.md`](../../automato_agents/README.md#custos-e-cobrança) (*Ordem do deploy*).
 5. Rollback: volte a tag anterior. Se a release tinha migrations destrutivas, restaure o backup.

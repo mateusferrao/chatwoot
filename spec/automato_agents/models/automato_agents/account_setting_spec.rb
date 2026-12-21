@@ -51,6 +51,31 @@ RSpec.describe AutomatoAgents::AccountSetting do
     end
   end
 
+  describe 'spread' do
+    let(:setting) { build(:automato_agents_account_setting, account: account) }
+
+    it 'has no spread by default' do
+      expect(described_class.for(account).spread_percent).to eq(0)
+    end
+
+    it 'accepts a spread from 0 to 1000 percent' do
+      [0, 0.01, 35.5, 1000].each do |percent|
+        setting.spread_percent = percent
+
+        expect(setting).to be_valid, "#{percent}: #{setting.errors.full_messages.to_sentence}"
+      end
+    end
+
+    it 'rejects a negative spread, one above 1000 percent and a blank one' do
+      [-0.01, 1000.01, nil, 'abc'].each do |percent|
+        setting.spread_percent = percent
+
+        expect(setting).not_to be_valid
+        expect(setting.errors[:spread_percent]).to be_present
+      end
+    end
+  end
+
   describe 'budget validations' do
     let(:setting) { build(:automato_agents_account_setting, account: account) }
 

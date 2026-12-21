@@ -1,18 +1,22 @@
 class AutomatoAgents::Usage::Recorder
-  # scope accepts the optional team:, conversation: and run: the usage belongs to.
+  # scope accepts the optional team:, conversation: and run: the usage belongs to. The entry is billed
+  # with the current dollar rate and spread of the account (AutomatoAgents::UsageEntry#assign_billing).
   def self.record!(account:, model:, message:, kind: 'chat', **scope)
     scope.assert_valid_keys(:team, :conversation, :run)
-    entry = AutomatoAgents::UsageEntry.create!(
+    entry = AutomatoAgents::UsageEntry.new(
       account: account,
       team_id: scope[:team]&.id,
       conversation_id: scope[:conversation]&.id,
-      run_id: scope[:run]&.id,
+      run: scope[:run],
       provider: AutomatoAgents::Llm::OpenRouterProvider::PROVIDER.to_s,
       model: model,
       kind: kind,
       **usage_attributes(message.tokens, message.cost)
     )
-    # an unknown cost is left out of the monthly budget (AutomatoAgents::Budget)
+    setting = AutomatoAgents::AccountSetting.for(account)
+    entry.assign_billing(usd_brl_rate: setting.usd_brl_rate, spread_percent: setting.spread_percent)
+    entry.save!
+    # an unknown cost is left out of the billing and the monthly budget (AutomatoAgents::Budget)
     Rails.logger.warn("[AutomatoAgents] usage recorded without cost account=#{account.id} usage_entry=#{entry.id}") if entry.cost_source == 'unknown'
     entry
   end

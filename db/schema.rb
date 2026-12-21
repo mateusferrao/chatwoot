@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_21_193954) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_21_205816) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -352,6 +352,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_193954) do
     t.integer "knowledge_top_k", default: 5, null: false
     t.decimal "knowledge_min_similarity", precision: 3, scale: 2, default: "0.3", null: false
     t.text "unknown_answer_guide", default: "Diga que não tem essa informação e siga entendendo a necessidade do cliente.", null: false
+    t.decimal "spread_percent", precision: 6, scale: 2, default: "0.0", null: false
     t.index ["account_id"], name: "index_automato_agents_account_settings_on_account_id", unique: true
   end
 
@@ -534,6 +535,9 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_193954) do
     t.string "key_source", default: "automato", null: false
     t.datetime "created_at", null: false
     t.bigint "run_id"
+    t.decimal "billed_cost_brl", precision: 14, scale: 6
+    t.decimal "usd_brl_rate", precision: 10, scale: 4
+    t.decimal "spread_percent", precision: 6, scale: 2
     t.index ["account_id", "created_at"], name: "idx_on_account_id_created_at_f49dd83df0"
     t.index ["run_id"], name: "index_automato_agents_usage_entries_on_run_id"
   end
