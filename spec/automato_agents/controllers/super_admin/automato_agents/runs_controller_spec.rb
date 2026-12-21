@@ -43,6 +43,16 @@ RSpec.describe 'Super Admin automato agents runs', type: :request do
       expect(response.body).not_to include('/super_admin/automato_agents/runs/new', "/runs/#{older.id}/edit")
     end
 
+    it 'labels the list with the translated count and column names' do
+      create_run
+      create_run
+
+      get '/super_admin/automato_agents/runs'
+
+      expect(response.body).to include('2 turns', 'Duration', 'Cost')
+      expect(response.body).not_to include('automato agents/run', 'Duration Ms', 'Cost Usd')
+    end
+
     it 'filters by account, team, conversation and status' do
       run = create_run(status: 'failed')
       create_run(status: 'succeeded')

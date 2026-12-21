@@ -3,7 +3,7 @@
 
 <%= render "page_header",
            title: content_for(:title),
-           description: pluralize(number_with_delimiter(resources.total_count), page.resource_name.humanize.downcase) %>
+           description: t("automato_agents.super_admin.runs.count", count: resources.total_count, formatted: number_with_delimiter(resources.total_count)) %>
 
 <%= form_tag super_admin_automato_agents_runs_path, method: :get, class: "mb-4 flex flex-wrap items-center gap-x-3 gap-y-2" do %>
   <% %i[team_id conversation_id].each do |key| %>

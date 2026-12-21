@@ -166,44 +166,44 @@ pt_BR:
               too_large: 'precisa ter no máximo %{max_mb} MB (o maior arquivo de mídia da conta)'
   helpers:
     label:
-      automato_agents__account_setting:
+      automato_agents/account_setting:
         account: 'Conta'
-        enabled: 'Ligado'
+        enabled: 'Módulo de agentes ligado'
         default_model: 'Modelo padrão'
-        budget_policy: 'Política'
-        monthly_budget_brl: 'Orçamento mensal'
-      automato_agents__team:
+        budget_policy: 'Política ao estourar o orçamento'
+        monthly_budget_brl: 'Orçamento mensal (R$)'
+      automato_agents/team:
         account: 'Conta'
         name: 'Nome'
         enabled: 'Ligada'
         inboxes: 'Caixas de entrada'
-      automato_agents__agent_version:
+      automato_agents/agent_version:
         team: 'Equipe'
         number: 'Versão'
         active: 'Ativa'
         display_name: 'Nome visível'
-        model: 'Modelo'
+        model: 'Modelo (em branco: o padrão da conta)'
         note: 'Nota'
         author: 'Autor'
         created_at: 'Salva em'
-        draft: 'Rascunho'
-      automato_agents__knowledge_source:
+        draft: 'Salvar como rascunho (não ativa; para testar no playground)'
+      automato_agents/knowledge_source:
         team: 'Equipe'
-        title: 'Título'
+        title: 'Título (a pergunta, no FAQ)'
         kind: 'Tipo'
         status: 'Status'
         chunks_count: 'Trechos'
         processed_at: 'Processada em'
-      automato_agents__run:
+      automato_agents/run:
         id: 'ID'
         created_at: 'Criado em'
         account: 'Conta'
         team: 'Equipe'
         conversation: 'Conversa'
         status: 'Status'
-        duration_ms: 'Duração (ms)'
+        duration_ms: 'Duração'
         cost_usd: 'Custo'
-      automato_agents__playground_session:
+      automato_agents/playground_session:
         id: 'ID'
         account: 'Conta'
         team: 'Equipe'
@@ -314,6 +314,9 @@ pt_BR:
         from: 'De (dia)'
         to: 'Até (dia, inclusive)'
         filter: 'Filtrar'
+        count:
+          one: '%{formatted} turno'
+          other: '%{formatted} turnos'
         playground: 'Playground #%{id}'
         origin: 'Origem'
         all_origins: 'Todas as origens'
