@@ -16,3 +16,7 @@ ignore:
   # reassess if the supported Ruby runtime changes.
   - CVE-2026-67987
   - CVE-2026-67989
+  # Automato fork: the jwt fix (>= 3.3.1) is a major upgrade that the upstream Gemfile pins
+  # against (~> 2.10). Every token Chatwoot verifies is HS256-signed with its own secret and
+  # none sets nbf, so a forged nbf needs the secret. Remove when upstream moves to jwt 3.
+  - GHSA-gp6v-qjfx-hrxc
