@@ -29,6 +29,11 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
       collection: AutomatoAgents::AccountSetting::PDF_ENGINES, i18n_scope: 'automato_agents.pdf_engines'
     ),
     media_max_file_mb: Field::Number.with_options(searchable: false),
+    embedding_model: Field::String,
+    knowledge_pdf_engine: AutomatoAgents::TranslatedSelectField.with_options(
+      collection: AutomatoAgents::AccountSetting::KNOWLEDGE_PDF_ENGINES, i18n_scope: 'automato_agents.pdf_engines'
+    ),
+    knowledge_max_file_mb: Field::Number.with_options(searchable: false),
     created_at: Field::DateTime,
     updated_at: Field::DateTime
   }.freeze
@@ -59,6 +64,9 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     media_model
     pdf_engine
     media_max_file_mb
+    embedding_model
+    knowledge_pdf_engine
+    knowledge_max_file_mb
     created_at
     updated_at
   ].freeze
@@ -78,6 +86,9 @@ class AutomatoAgents::AccountSettingDashboard < Administrate::BaseDashboard
     media_model
     pdf_engine
     media_max_file_mb
+    embedding_model
+    knowledge_pdf_engine
+    knowledge_max_file_mb
   ].freeze
 
   # the account of a setting does not change

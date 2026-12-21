@@ -4,7 +4,7 @@
 # huge string cannot multiply it.
 class AutomatoAgents::Media::XlsxSharedStrings
   PART = 'xl/sharedStrings.xml'.freeze
-  MAX_STRING_BYTES = AutomatoAgents::Media::Converter::MAX_TEXT_BYTES
+  MAX_STRING_BYTES = AutomatoAgents::Media::Converter::MAX_TEXT_CHARS * AutomatoAgents::Media::PlainText::MAX_BYTES_A_CHAR
 
   include AutomatoAgents::Media::PartReader
 

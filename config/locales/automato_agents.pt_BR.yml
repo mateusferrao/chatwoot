@@ -12,6 +12,9 @@ pt_BR:
       automato_agents/agent_version:
         one: 'Versão do agente'
         other: 'Versões do agente'
+      automato_agents/knowledge_source:
+        one: 'Base de conhecimento'
+        other: 'Base de conhecimento'
     attributes:
       automato_agents/account_setting:
         account: 'Conta'
@@ -30,6 +33,9 @@ pt_BR:
         media_model: 'Modelo de mídia (áudio, imagem e PDF)'
         pdf_engine: 'Leitor de PDF'
         media_max_file_mb: 'Maior arquivo de mídia (MB)'
+        embedding_model: 'Modelo de embedding da base de conhecimento (trocar reindexa a base)'
+        knowledge_pdf_engine: 'Leitor de PDF da base de conhecimento'
+        knowledge_max_file_mb: 'Maior arquivo da base de conhecimento (MB)'
         created_at: 'Criado em'
         updated_at: 'Atualizado em'
       automato_agents/team:
@@ -57,6 +63,21 @@ pt_BR:
         note: 'Nota'
         author: 'Autor'
         created_at: 'Salva em'
+      automato_agents/knowledge_source:
+        team: 'Equipe'
+        account: 'Conta'
+        kind: 'Tipo'
+        title: 'Título (a pergunta, no FAQ)'
+        answer: 'Resposta (só no FAQ)'
+        file: 'Arquivo (PDF, DOCX, XLSX, TXT ou CSV)'
+        status: 'Status'
+        error_message: 'Erro'
+        chunks_count: 'Trechos'
+        embedding_model: 'Modelo de embedding'
+        processed_at: 'Processada em'
+        extracted_text: 'Texto extraído (primeiros 5.000 caracteres)'
+        created_at: 'Criada em'
+        updated_at: 'Atualizada em'
     errors:
       models:
         automato_agents/team:
@@ -67,6 +88,13 @@ pt_BR:
               other_account: 'precisam ser da mesma conta da equipe'
             active_version:
               other_team: 'precisa ser uma versão desta equipe'
+        automato_agents/knowledge_source:
+          attributes:
+            team:
+              other_account: 'precisa ser da conta da fonte'
+            file:
+              unsupported_type: 'precisa ser um arquivo PDF, DOCX, XLSX, TXT ou CSV'
+              too_large: 'precisa ter no máximo %{max_mb} MB'
         automato_agents/team_inbox:
           attributes:
             inbox:
@@ -95,6 +123,13 @@ pt_BR:
         note: 'Nota'
         author: 'Autor'
         created_at: 'Salva em'
+      automato_agents__knowledge_source:
+        team: 'Equipe'
+        title: 'Título'
+        kind: 'Tipo'
+        status: 'Status'
+        chunks_count: 'Trechos'
+        processed_at: 'Processada em'
   automato_agents:
     errors:
       inbox_linked_to_another_bot: "A caixa de entrada '%{inbox}' já está ligada a outro bot. Remova esse vínculo antes de adicioná-la a uma equipe de agentes."
@@ -104,6 +139,14 @@ pt_BR:
       native: 'Leitor do próprio modelo (mais barato)'
       mistral-ocr: 'OCR da Mistral (US$ 2 por mil páginas)'
       cloudflare-ai: 'Cloudflare AI (grátis, sem OCR)'
+    knowledge_source_kinds:
+      file: 'Arquivo'
+      faq: 'Pergunta frequente (FAQ)'
+    knowledge_source_statuses:
+      pending: 'Na fila'
+      processing: 'Processando'
+      ready: 'Pronta'
+      failed: 'Erro'
     budget_policies:
       handoff: 'Passar para humanos'
       cheaper_model: 'Responder com o modelo econômico'
@@ -119,6 +162,13 @@ pt_BR:
         version: 'Versão %{number}: %{name}'
         configure: 'Configurar agente'
         versions: 'Versões'
+        knowledge: 'Base de conhecimento'
+      knowledge_sources:
+        reprocess: 'Reprocessar'
+        reprocess_confirm: 'Extrair o texto de novo e refazer os trechos desta fonte?'
+        reprocessing: 'Reprocessando: a fonte fica pronta em instantes.'
+        no_file: 'Nenhum arquivo'
+        file_hint: 'PDF (lido com OCR), DOCX, XLSX, TXT ou CSV, até o limite da conta. FAQ não precisa de arquivo.'
       team_inboxes:
         none: 'Nenhuma caixa de entrada'
         empty: 'Esta conta ainda não tem caixas de entrada.'

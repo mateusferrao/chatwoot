@@ -1,0 +1,121 @@
+# Splits the text of a knowledge source into chunks of at most MAX_CHARS characters, cut between
+# paragraphs, else between lines, else between words; only a word longer than a chunk is cut in
+# the middle. A chunk starts with the last ~OVERLAP_CHARS characters of the previous one (from a
+# word boundary), so a passage cut between two chunks keeps its context.
+#
+# Spreadsheets (the text of Media::XlsxText): every chunk of a sheet starts with its
+# "Planilha: <name>" line and the line after it (the header), so a chunk with "Botox | 1200" knows
+# what each column is. Rows are never cut between chunks (unless a row is longer than a chunk), so
+# sheets need no overlap: it would only repeat rows.
+#
+# At most MAX_CHUNKS chunks; the rest is dropped and logged.
+class AutomatoAgents::Knowledge::Chunker
+  MAX_CHARS = 1_200
+  OVERLAP_CHARS = 200
+  MAX_CHUNKS = 2_000
+  # A piece is joined to the overlap by up to 2 characters ("\n\n"), and still fits a chunk.
+  MAX_PIECE_CHARS = MAX_CHARS - OVERLAP_CHARS - 2
+  # The sheet name and header repeated in every chunk of the sheet are cut here, so rows still fit.
+  MAX_SHEET_HEADING_CHARS = 400
+  SHEET_TITLE = 'Planilha: '.freeze
+  # Where a text too long for a piece is split, in order, and how its parts are joined again.
+  SPLITS = [[/\n[ \t]*\n\s*/, "\n\n"], [/\n/, "\n"], [/[ \t]+/, ' ']].freeze
+
+  # A part of the text that fits a chunk, and how it is joined to the part before it.
+  Piece = Struct.new(:joiner, :text)
+
+  def initialize(text, spreadsheet: false)
+    @text = text.to_s.strip
+    @spreadsheet = spreadsheet
+  end
+
+  def chunks
+    return [] if @text.empty?
+
+    chunks = sheets? ? sheet_chunks : pack(pieces(@text, MAX_PIECE_CHARS), limit: MAX_CHARS, overlap: true)
+    return chunks if chunks.size <= MAX_CHUNKS
+
+    Rails.logger.warn("[AutomatoAgents] knowledge text split into #{chunks.size} chunks, kept #{MAX_CHUNKS}")
+    chunks.first(MAX_CHUNKS)
+  end
+
+  private
+
+  def sheets?
+    @spreadsheet && @text.start_with?(SHEET_TITLE)
+  end
+
+  def sheet_chunks
+    sheets.flat_map do |heading, rows|
+      heading = cut_at_word(heading, MAX_SHEET_HEADING_CHARS)
+      next [heading] if rows.empty?
+
+      limit = MAX_CHARS - heading.length - 1
+      pack(rows.flat_map { |row| pieces(row, limit, joiner: "\n", level: 2) }, limit: limit, overlap: false)
+        .map { |body| "#{heading}\n#{body}" }
+    end
+  end
+
+  # [heading, rows] of each sheet: the heading is the title line and the header line.
+  def sheets
+    @text.split("\n").reject(&:blank?).each_with_object([]) do |line, sheets|
+      if line.start_with?(SHEET_TITLE)
+        sheets << [line, []]
+      elsif sheets.last[0].exclude?("\n")
+        sheets.last[0] = "#{sheets.last[0]}\n#{line}"
+      else
+        sheets.last[1] << line
+      end
+    end
+  end
+
+  # Splits text into pieces of at most limit characters, at the first split level that has one,
+  # going deeper for the parts still too long.
+  def pieces(text, limit, joiner: '', level: 0)
+    return [Piece.new(joiner, text)] if text.length <= limit
+
+    pattern, inner_joiner = SPLITS[level]
+    return cut_word(text, limit, joiner) if pattern.nil?
+
+    text.split(pattern).reject(&:blank?).each_with_index.flat_map do |part, index|
+      pieces(part.strip, limit, joiner: index.zero? ? joiner : inner_joiner, level: level + 1)
+    end
+  end
+
+  # A word longer than a piece, cut every limit characters.
+  def cut_word(word, limit, joiner)
+    word.scan(/.{1,#{limit}}/m).each_with_index.map { |part, index| Piece.new(index.zero? ? joiner : '', part) }
+  end
+
+  # Joins pieces into chunks of at most limit characters.
+  def pack(pieces, limit:, overlap:)
+    chunks = []
+    pieces.each do |piece|
+      current = chunks.last
+      if current && current.length + piece.joiner.length + piece.text.length <= limit
+        current << piece.joiner << piece.text
+      else
+        start = overlap ? overlap_of(current) : ''
+        chunks << (start.empty? ? piece.text.dup : "#{start}#{piece.joiner}#{piece.text}")
+      end
+    end
+    chunks
+  end
+
+  # The end of a chunk, from the first word boundary of its last OVERLAP_CHARS characters ('' for
+  # no chunk).
+  def overlap_of(chunk)
+    return chunk.to_s if chunk.to_s.length <= OVERLAP_CHARS
+
+    boundary = chunk.index(/\s/, chunk.length - OVERLAP_CHARS)
+    boundary ? chunk[boundary..].lstrip : ''
+  end
+
+  def cut_at_word(text, max_chars)
+    return text if text.length <= max_chars
+
+    cut = text.first(max_chars)
+    boundary = cut.rindex(/\s/)
+    boundary ? cut[0...boundary] : cut
+  end
+end

@@ -1,0 +1,6 @@
+<% if field.attached? %>
+  <%= link_to field.attachment.filename, field.blob_url(field.attachment) %>
+  <span class="text-n-slate-11">(<%= number_to_human_size(field.attachment.byte_size) %>)</span>
+<% else %>
+  <span class="text-n-slate-11"><%= t("automato_agents.super_admin.knowledge_sources.no_file") %></span>
+<% end %>

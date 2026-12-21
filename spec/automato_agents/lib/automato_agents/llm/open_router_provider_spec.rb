@@ -132,4 +132,15 @@ RSpec.describe AutomatoAgents::Llm::OpenRouterProvider do
       end
     end
   end
+
+  describe 'knowledge base contexts' do
+    it 'gives PDF reads of the base a long timeout and no retry, and embeddings one retry' do
+      configs = with_modified_env(AUTOMATO_AGENTS_OPENROUTER_API_KEY: api_key) do
+        [provider.knowledge_pdf_context.config, provider.embedding_context.config]
+      end
+
+      expect(configs[0]).to have_attributes(request_timeout: 180, max_retries: 0, openrouter_api_key: api_key)
+      expect(configs[1]).to have_attributes(request_timeout: 60, max_retries: 1, openrouter_api_key: api_key)
+    end
+  end
 end

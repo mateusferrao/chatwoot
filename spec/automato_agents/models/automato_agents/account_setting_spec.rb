@@ -184,6 +184,57 @@ RSpec.describe AutomatoAgents::AccountSetting do
     end
   end
 
+  describe 'knowledge base' do
+    let(:setting) { create(:automato_agents_account_setting, account: account) }
+
+    it 'embeds with text-embedding-3-small, reads PDFs with the Mistral OCR and takes files up to 20 MB by default' do
+      expect(described_class.for(account)).to have_attributes(embedding_model: 'openai/text-embedding-3-small',
+                                                              knowledge_pdf_engine: 'mistral-ocr', knowledge_max_file_mb: 20)
+    end
+
+    it 'requires an embedding model' do
+      setting.embedding_model = ''
+
+      expect(setting).not_to be_valid
+    end
+
+    it 'reads PDFs only with the engines that return the text, never native' do
+      %w[mistral-ocr cloudflare-ai].each do |engine|
+        setting.knowledge_pdf_engine = engine
+        expect(setting).to be_valid
+      end
+
+      setting.knowledge_pdf_engine = 'native'
+      expect(setting).not_to be_valid
+    end
+
+    it 'accepts a file limit of whole megabytes from 1 to 20' do
+      [1, 20].each do |value|
+        setting.knowledge_max_file_mb = value
+        expect(setting).to be_valid
+      end
+
+      [0, 21, 2.5, nil].each do |value|
+        setting.knowledge_max_file_mb = value
+        expect(setting).not_to be_valid
+      end
+    end
+
+    it 'reindexes the account knowledge base when the embedding model changes' do
+      setting
+
+      expect { setting.update!(embedding_model: 'openai/text-embedding-3-large') }
+        .to have_enqueued_job(AutomatoAgents::Knowledge::ReindexJob).with(account.id)
+      expect { setting.update!(default_model: 'openai/gpt-5-mini') }.not_to have_enqueued_job(AutomatoAgents::Knowledge::ReindexJob)
+    end
+
+    it 'reindexes when a new setting picks another embedding model, not the default one' do
+      expect { create(:automato_agents_account_setting, account: account) }.not_to have_enqueued_job(AutomatoAgents::Knowledge::ReindexJob)
+      expect { create(:automato_agents_account_setting, embedding_model: 'openai/text-embedding-3-large') }
+        .to have_enqueued_job(AutomatoAgents::Knowledge::ReindexJob)
+    end
+  end
+
   describe 'account deletion' do
     it 'removes the setting when the account is destroyed' do
       create(:automato_agents_account_setting, account: account)

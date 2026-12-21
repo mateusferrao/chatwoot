@@ -16,13 +16,9 @@
 class AutomatoAgents::Media::Converter
   # Bounds what an attachment adds to the agent input (and what is read of a text file).
   MAX_TEXT_CHARS = 20_000
-  # UTF-8 takes up to 4 bytes a character.
-  MAX_TEXT_BYTES = MAX_TEXT_CHARS * 4
   # Caps the paid output near MAX_TEXT_CHARS (~3.5 characters a token in Portuguese), so a long
   # PDF neither runs for minutes nor bills text that would be cut.
   MAX_OUTPUT_TOKENS = 6_000
-  # Encoding of text files that are not UTF-8, the usual one of Brazilian spreadsheets.
-  FALLBACK_TEXT_ENCODING = Encoding::Windows_1252
   PDF_PLUGIN_ID = 'file-parser'.freeze
   USAGE_KINDS = { audio: 'transcription', image: 'vision', sticker: 'vision', pdf: 'ocr' }.freeze
 
@@ -118,9 +114,7 @@ class AutomatoAgents::Media::Converter
 
   # Only the beginning of a long file is read.
   def text_file(attachment)
-    blob = attachment.file.blob
-    content = utf8_text(blob.download_chunk(0...[blob.byte_size, MAX_TEXT_BYTES].min))
-    text = content.strip.first(MAX_TEXT_CHARS)
+    text = AutomatoAgents::Media::PlainText.read(attachment.file.blob, max_chars: MAX_TEXT_CHARS)
     raise BlankTextError, 'the text file is empty' if text.blank?
 
     text
@@ -134,13 +128,6 @@ class AutomatoAgents::Media::Converter
     raise BlankTextError, "the #{kind} file has no text" if text.blank?
 
     text
-  end
-
-  # UTF-8 when valid, else Windows-1252; NUL is dropped, as jsonb cannot keep it.
-  def utf8_text(bytes)
-    utf8 = bytes.dup.force_encoding(Encoding::UTF_8)
-    text = utf8.valid_encoding? ? utf8 : bytes.dup.force_encoding(FALLBACK_TEXT_ENCODING).encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
-    text.delete("\u0000")
   end
 
   def location_text(attachment)

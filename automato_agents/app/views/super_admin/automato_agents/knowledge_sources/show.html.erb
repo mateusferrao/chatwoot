@@ -1,0 +1,36 @@
+<%# The Super Admin show page (app/views/super_admin/application/show.html.erb) with "reprocess" beside edit and destroy. %>
+<% content_for(:title) { t("administrate.actions.show_resource", name: page.page_title) } %>
+<% content_for(:commands) { render "command_group", label: page.page_title, commands: record_commands(page.resource) } %>
+
+<%= render "page_header", title: page.page_title, back: display_resource_name(page.resource_name) do %>
+  <%= render(
+    "button",
+    label: t("automato_agents.super_admin.knowledge_sources.reprocess"),
+    icon: "i-lucide-refresh-cw size-4",
+    variant: :secondary,
+    post_to: reprocess_super_admin_automato_agents_knowledge_source_path(page.resource),
+    form: { data: { confirm: t("automato_agents.super_admin.knowledge_sources.reprocess_confirm") } }
+  ) %>
+
+  <%= render("button", label: t("administrate.actions.edit"), url: [:edit, namespace, page.resource]) if accessible_action?(page.resource, :edit) %>
+
+  <%= render(
+    "button",
+    label: t("administrate.actions.destroy"),
+    url: [namespace, page.resource],
+    variant: :danger,
+    method: :delete,
+    data: { confirm: t("administrate.actions.confirm") }
+  ) if accessible_action?(page.resource, :destroy) %>
+<% end %>
+
+<div class="space-y-6">
+  <% page.attributes.each do |title, attributes| %>
+    <fieldset class="rounded-xl border border-n-weak bg-n-solid-1 min-w-0">
+      <% if title.present? %>
+        <legend class="text-xs font-medium uppercase tracking-wider text-n-slate-10 mx-3 px-1.5"><%= t "helpers.label.#{page.resource_name}.#{title}", default: title %></legend>
+      <% end %>
+      <%= render "attributes", page: page, attributes: attributes %>
+    </fieldset>
+  <% end %>
+</div>

@@ -1,0 +1,12 @@
+<%# Classes used here must also appear in a file Tailwind scans (tailwind.config.js does not list automato_agents/). %>
+<%= render "field", f: f, field: field do %>
+  <% if field.attached? && field.attachment.persisted? %>
+    <p class="mb-2 text-label-small text-n-slate-11">
+      <%= link_to field.attachment.filename, field.blob_url(field.attachment) %>
+      (<%= number_to_human_size(field.attachment.byte_size) %>)
+    </p>
+  <% end %>
+  <%= f.file_field field.attribute, accept: AutomatoAgents::KnowledgeFileField::ACCEPT,
+                   class: "block w-full text-body-main text-n-slate-11 file:me-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-solid file:border-n-slate-6 file:bg-n-solid-1 file:px-3 file:text-button file:text-n-slate-12" %>
+  <p class="mt-2 text-label-small text-n-slate-11"><%= t("automato_agents.super_admin.knowledge_sources.file_hint") %></p>
+<% end %>

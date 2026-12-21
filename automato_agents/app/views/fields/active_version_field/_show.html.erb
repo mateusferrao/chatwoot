@@ -10,4 +10,6 @@
                        url: new_super_admin_automato_agents_agent_version_path(team_id: field.team.id) %>
   <%= render "button", label: t("automato_agents.super_admin.active_version.versions"), variant: :secondary,
                        url: super_admin_automato_agents_agent_versions_path(team_id: field.team.id) %>
+  <%= render "button", label: t("automato_agents.super_admin.active_version.knowledge"), variant: :secondary,
+                       url: super_admin_automato_agents_knowledge_sources_path(team_id: field.team.id) %>
 </div>
