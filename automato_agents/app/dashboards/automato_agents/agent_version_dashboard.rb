@@ -6,6 +6,8 @@ class AutomatoAgents::AgentVersionDashboard < Administrate::BaseDashboard
     team: Field::BelongsTo.with_options(searchable: true, searchable_fields: [:name], order: 'name'),
     number: Field::Number.with_options(searchable: false),
     active: Field::Boolean.with_options(getter: :active?, searchable: false),
+    # saved without activating it, to be tried in the playground first
+    draft: Field::Boolean.with_options(searchable: false),
     display_name: Field::String,
     persona: Field::Text,
     tone: Field::Text,
@@ -24,6 +26,7 @@ class AutomatoAgents::AgentVersionDashboard < Administrate::BaseDashboard
     team
     number
     active
+    draft
     display_name
     model
     note
@@ -35,6 +38,7 @@ class AutomatoAgents::AgentVersionDashboard < Administrate::BaseDashboard
     team
     number
     active
+    draft
     display_name
     persona
     tone
@@ -60,6 +64,7 @@ class AutomatoAgents::AgentVersionDashboard < Administrate::BaseDashboard
     model
     handoff_rules
     note
+    draft
   ].freeze
 
   COLLECTION_FILTERS = {}.freeze

@@ -14,12 +14,15 @@
 
 # Carrega automato_agents/ (camada de agentes) via eager_load_paths, logo após as linhas do enterprise/
 config/application.rb
-# Super Admin das equipes de agentes: bloco "namespace :automato_agents" (contas, equipes, versões do agente e base de
-# conhecimento) dentro de super_admin
+# Super Admin das equipes de agentes: bloco "namespace :automato_agents" (contas, equipes, versões do agente, base de
+# conhecimento, turnos e playground) dentro de super_admin
 config/routes.rb
-# Ícones de navegação das telas de agentes ('automato_agents/account_settings', 'automato_agents/teams',
-# 'automato_agents/agent_versions' e 'automato_agents/knowledge_sources' em NAV_ICONS)
+# Ícones de navegação das telas de agentes: NAV_ICONS termina com ".merge(AutomatoAgents::SUPER_ADMIN_NAV_ICONS)"
+# (os ícones ficam em automato_agents/app/models/automato_agents.rb)
 app/helpers/super_admin/navigation_helper.rb
+# CSS do Super Admin: as duas últimas linhas do "content" (views de automato_agents/ e o arquivo dos ícones de
+# navegação do fork, automato_agents/app/models/automato_agents.rb), para o Tailwind gerar as classes das telas de agentes
+tailwind.superadmin.config.js
 # create_commands: nome do recurso via display_resource_name e "tr('/', '_')" na rota (recurso com namespace,
 # automato_agents/teams); sem isso toda página do Super Admin dá 500
 app/helpers/super_admin/command_bar_helper.rb

@@ -18,6 +18,9 @@ pt_BR:
       automato_agents/run:
         one: 'Turno do agente'
         other: 'Turnos do agente'
+      automato_agents/playground_session:
+        one: 'Playground'
+        other: 'Playground'
     attributes:
       automato_agents/account_setting:
         account: 'Conta'
@@ -70,6 +73,7 @@ pt_BR:
         note: 'Nota'
         author: 'Autor'
         created_at: 'Salva em'
+        draft: 'Salvar como rascunho (não ativa; para testar no playground)'
       automato_agents/knowledge_source:
         team: 'Equipe'
         account: 'Conta'
@@ -100,6 +104,18 @@ pt_BR:
         error_class: 'Classe do erro'
         error_message: 'Erro'
         steps: 'Passos'
+      automato_agents/playground_session:
+        id: 'ID'
+        account: 'Conta'
+        team: 'Equipe'
+        agent_version: 'Versão do agente'
+        author: 'Aberta por'
+        handed_off_rule: 'Passada pela regra'
+        created_at: 'Aberta em'
+      automato_agents/playground_message/attachments:
+        file: 'Anexo'
+      automato_agents/playground_attachment:
+        file: 'Anexo'
     errors:
       models:
         automato_agents/team:
@@ -131,44 +147,70 @@ pt_BR:
               other_account: 'precisa ser da mesma conta da equipe'
             inbox_id:
               taken: 'já está em outra equipe de agentes'
+        automato_agents/run:
+          attributes:
+            base:
+              conversation_or_playground_session: 'Um turno é de uma conversa ou de uma sessão do playground (exatamente um dos dois)'
+        automato_agents/playground_session:
+          attributes:
+            agent_version:
+              other_team: 'precisa ser uma versão da equipe'
+        automato_agents/playground_message:
+          attributes:
+            base:
+              empty: 'Escreva uma mensagem ou anexe um arquivo'
+              too_many_attachments: 'Anexe no máximo %{count} arquivos por mensagem'
+        automato_agents/playground_attachment:
+          attributes:
+            file:
+              too_large: 'precisa ter no máximo %{max_mb} MB (o maior arquivo de mídia da conta)'
   helpers:
     label:
-      automato_agents__account_setting:
+      automato_agents/account_setting:
         account: 'Conta'
-        enabled: 'Ligado'
+        enabled: 'Módulo de agentes ligado'
         default_model: 'Modelo padrão'
-        budget_policy: 'Política'
-        monthly_budget_brl: 'Orçamento mensal'
-      automato_agents__team:
+        budget_policy: 'Política ao estourar o orçamento'
+        monthly_budget_brl: 'Orçamento mensal (R$)'
+      automato_agents/team:
         account: 'Conta'
         name: 'Nome'
         enabled: 'Ligada'
         inboxes: 'Caixas de entrada'
-      automato_agents__agent_version:
+      automato_agents/agent_version:
         team: 'Equipe'
         number: 'Versão'
         active: 'Ativa'
         display_name: 'Nome visível'
-        model: 'Modelo'
+        model: 'Modelo (em branco: o padrão da conta)'
         note: 'Nota'
         author: 'Autor'
         created_at: 'Salva em'
-      automato_agents__knowledge_source:
+        draft: 'Salvar como rascunho (não ativa; para testar no playground)'
+      automato_agents/knowledge_source:
         team: 'Equipe'
-        title: 'Título'
+        title: 'Título (a pergunta, no FAQ)'
         kind: 'Tipo'
         status: 'Status'
         chunks_count: 'Trechos'
         processed_at: 'Processada em'
-      automato_agents__run:
+      automato_agents/run:
         id: 'ID'
         created_at: 'Criado em'
         account: 'Conta'
         team: 'Equipe'
         conversation: 'Conversa'
         status: 'Status'
-        duration_ms: 'Duração (ms)'
+        duration_ms: 'Duração'
         cost_usd: 'Custo'
+      automato_agents/playground_session:
+        id: 'ID'
+        account: 'Conta'
+        team: 'Equipe'
+        agent_version: 'Versão do agente'
+        author: 'Aberta por'
+        handed_off_rule: 'Passada pela regra'
+        created_at: 'Aberta em'
   automato_agents:
     errors:
       inbox_linked_to_another_bot: "A caixa de entrada '%{inbox}' já está ligada a outro bot. Remova esse vínculo antes de adicioná-la a uma equipe de agentes."
@@ -219,6 +261,9 @@ pt_BR:
         restore_confirm: 'Criar uma versão nova com o conteúdo desta e ativá-la?'
         restored: 'Versão %{number} restaurada como versão %{new_number}.'
         restore_failed: 'Esta versão não pode ser restaurada como está: %{errors}. Configure uma versão nova.'
+        activate_draft: 'Ativar este rascunho'
+        activate_draft_confirm: 'Criar uma versão nova com o conteúdo deste rascunho e ativá-la?'
+        try_in_playground: 'Testar no playground'
       handoff_rules:
         enabled: 'Ligada'
         rule_off: 'Desligada'
@@ -248,6 +293,7 @@ pt_BR:
         versions: 'Versões'
         knowledge: 'Base de conhecimento'
         runs: 'Turnos'
+        playground: 'Playground'
       knowledge_sources:
         reprocess: 'Reprocessar'
         reprocess_confirm: 'Extrair o texto de novo e refazer os trechos desta fonte?'
@@ -268,6 +314,46 @@ pt_BR:
         from: 'De (dia)'
         to: 'Até (dia, inclusive)'
         filter: 'Filtrar'
+        count:
+          one: '%{formatted} turno'
+          other: '%{formatted} turnos'
+        playground: 'Playground #%{id}'
+        origin: 'Origem'
+        all_origins: 'Todas as origens'
+        origins:
+          conversations: 'Conversas'
+          playground: 'Playground'
+      playground_sessions:
+        title: 'Playground #%{id}'
+        new_title: 'Nova conversa no playground'
+        choose_team: 'Continuar'
+        open: 'Abrir conversa'
+        draft: 'rascunho'
+        active: 'ativa'
+        new_conversation: 'Nova conversa'
+        total_cost: 'Custo da sessão'
+        conversation: 'Conversa'
+        empty: 'Nenhuma mensagem ainda. Escreva abaixo como o cliente escreveria.'
+        roles:
+          customer: 'Cliente'
+          agent: 'Agente'
+        attachment_text: 'Virou texto:'
+        chunks: 'Trechos da base'
+        no_chunks: 'nenhum'
+        chunk: '%{title} (score %{score})'
+        model: 'Modelo'
+        duration: 'Duração'
+        cost: 'Custo'
+        turn_link: 'Turno #%{id}'
+        handed_off: 'A conversa iria para: %{destination} pela regra %{rule}. Abra uma nova conversa para continuar testando.'
+        awaiting_reply: 'O agente está respondendo; a página se atualiza sozinha.'
+        content: 'Mensagem (como o cliente)'
+        files: 'Anexos'
+        send: 'Enviar'
+        invalid_files: 'Envie os anexos como arquivos.'
+        closed:
+          awaiting_reply: 'Espere a resposta do agente antes de mandar outra mensagem.'
+          handed_off: 'Esta conversa foi passada e não aceita mais mensagens. Abra uma nova conversa.'
       team_inboxes:
         none: 'Nenhuma caixa de entrada'
         empty: 'Esta conta ainda não tem caixas de entrada.'

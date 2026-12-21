@@ -27,6 +27,8 @@ class AutomatoAgents::Team < ApplicationRecord
   # that ran is disabled, not destroyed. Declared before the destroy callbacks so the check runs
   # first and nothing else happens.
   has_many :runs, class_name: 'AutomatoAgents::Run', dependent: :restrict_with_error, inverse_of: :team
+  # Only a team that never ran gets here, so its playground sessions never had a turn.
+  has_many :playground_sessions, class_name: 'AutomatoAgents::PlaygroundSession', dependent: :destroy, inverse_of: :team
   # Versions are immutable (readonly), so they go with a destroyed team in SQL; the foreign key
   # clears active_version_id as they go.
   has_many :agent_versions, class_name: 'AutomatoAgents::AgentVersion', dependent: :delete_all, inverse_of: :team

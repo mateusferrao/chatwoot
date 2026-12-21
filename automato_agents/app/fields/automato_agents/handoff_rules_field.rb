@@ -88,8 +88,9 @@ class AutomatoAgents::HandoffRulesField < Administrate::Field::Base
     account.present?
   end
 
-  def destination_label(rule)
-    destination = rules.destination(rule)
+  # The name of a handoff destination (HandoffRules#destination) of the account; also shown by the
+  # playground for a simulated handoff.
+  def self.destination_name(destination, account)
     case destination['type']
     when 'team' then named_destination(account&.teams, destination['id'], :removed_team)
     when 'agent' then named_destination(account&.users, destination['id'], :removed_agent)
@@ -97,13 +98,18 @@ class AutomatoAgents::HandoffRulesField < Administrate::Field::Base
     end
   end
 
+  def self.named_destination(records, id, removed_key)
+    records&.find_by(id: id)&.name || I18n.t("automato_agents.super_admin.handoff_rules.#{removed_key}", id: id)
+  end
+  private_class_method :named_destination
+
+  def destination_label(rule)
+    self.class.destination_name(rules.destination(rule), account)
+  end
+
   private
 
   def account
     resource.team&.account
-  end
-
-  def named_destination(records, id, removed_key)
-    records&.find_by(id: id)&.name || I18n.t("automato_agents.super_admin.handoff_rules.#{removed_key}", id: id)
   end
 end

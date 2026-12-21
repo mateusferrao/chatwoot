@@ -1,6 +1,7 @@
 # Versions of the agent configuration of a team. Every save creates a new version and activates
-# it (AutomatoAgents::AgentVersion); there is no edit nor destroy, and restoring an older version
-# creates a new one with its content.
+# it, unless it is saved as a draft (to be tried in the playground first) (AutomatoAgents::AgentVersion);
+# there is no edit nor destroy, and restoring an older version or a draft creates a new active one
+# with its content.
 class SuperAdmin::AutomatoAgents::AgentVersionsController < SuperAdmin::AutomatoAgents::ApplicationController
   # With team_id, the form starts from the team's active version.
   def new

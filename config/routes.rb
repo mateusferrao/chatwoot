@@ -854,6 +854,10 @@ Rails.application.routes.draw do
         end
         # the trail of the agent turns, read-only
         resources :runs, only: [:index, :show]
+        # test conversations with the agent of a team, never edited nor destroyed
+        resources :playground_sessions, only: [:index, :show, :new, :create] do
+          post :messages, on: :member
+        end
       end
       resources :platform_banners
       resource :instance_status, only: [:show]

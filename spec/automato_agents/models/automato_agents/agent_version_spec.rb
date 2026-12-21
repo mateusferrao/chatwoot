@@ -44,6 +44,20 @@ RSpec.describe AutomatoAgents::AgentVersion do
       expect(version.restore!(author: super_admin).reload).to be_active
     end
 
+    it 'saves a draft with its number without activating it, and restoring the draft activates a copy' do
+      active = create_version
+      draft = create_version(draft: true, display_name: 'Rascunho')
+
+      expect(draft.number).to eq(2)
+      expect(team.reload.active_version).to eq(active)
+      expect(draft).not_to be_active
+
+      activated = draft.restore!(author: super_admin)
+
+      expect(team.reload.active_version).to eq(activated)
+      expect(activated).to have_attributes(number: 3, draft: false, display_name: 'Rascunho')
+    end
+
     it 'neither numbers nor activates an invalid version' do
       version = build(:automato_agents_agent_version, team: team, display_name: '')
 

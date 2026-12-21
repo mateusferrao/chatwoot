@@ -1,0 +1,52 @@
+<%# Opens a playground session: first the team, then one of its versions (drafts too). %>
+<%
+  scope = "automato_agents.super_admin.playground_sessions"
+  team = playground_session.team
+%>
+<% content_for(:title) { t("#{scope}.new_title") } %>
+
+<%= render "page_header", title: content_for(:title), back: display_resource_name("automato_agents/playground_session") %>
+
+<% if playground_session.errors.any? %>
+  <%= render "alert", extra: "mb-3", id: "error_explanation" do %>
+    <ul class="list-inside list-disc">
+      <% playground_session.errors.full_messages.each do |message| %>
+        <li><%= message %></li>
+      <% end %>
+    </ul>
+  <% end %>
+<% end %>
+
+<% if team.nil? %>
+  <%= form_tag new_super_admin_automato_agents_playground_session_path, method: :get,
+               class: "rounded-xl border border-n-weak bg-n-solid-1 space-y-3 px-4 py-3" do %>
+    <div>
+      <%= label_tag :team_id, t("activerecord.attributes.automato_agents/playground_session.team"), class: "text-body-main text-n-slate-11" %>
+      <%= select_tag :team_id,
+                     options_for_select(AutomatoAgents::Team.includes(:account).order(:account_id, :name).map { |each_team| ["#{each_team.account.name} · #{each_team.name}", each_team.id] }),
+                     class: ui(:select, "mt-1") %>
+    </div>
+    <%= render "button", label: t("#{scope}.choose_team"), variant: :secondary, type: :submit %>
+  <% end %>
+<% else %>
+  <%= form_for [namespace, playground_session], html: { class: "rounded-xl border border-n-weak bg-n-solid-1 space-y-3 px-4 py-3" } do |f| %>
+    <%= f.hidden_field :team_id %>
+    <p class="text-body-main text-n-slate-12">
+      <span class="text-n-slate-11"><%= t("activerecord.attributes.automato_agents/playground_session.team") %>:</span>
+      <%= team.account.name %> · <%= team.name %>
+    </p>
+    <div>
+      <%= f.label :agent_version_id, t("activerecord.attributes.automato_agents/playground_session.agent_version"), class: "text-body-main text-n-slate-11" %>
+      <% versions = team.agent_versions.order(number: :desc).map do |version|
+           label = t("automato_agents.super_admin.active_version.version", number: version.number, name: version.display_name)
+           label += " (#{t("#{scope}.draft")})" if version.draft?
+           label += " (#{t("#{scope}.active")})" if version.id == team.active_version_id
+           [label, version.id]
+         end %>
+      <%= f.select :agent_version_id, versions,
+                   { include_blank: (t("automato_agents.super_admin.active_version.none") if versions.empty?) },
+                   class: ui(:select, "mt-1") %>
+    </div>
+    <%= render "button", label: t("#{scope}.open"), submit: f %>
+  <% end %>
+<% end %>

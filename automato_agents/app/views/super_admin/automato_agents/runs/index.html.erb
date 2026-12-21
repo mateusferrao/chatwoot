@@ -1,10 +1,9 @@
-<%# The Super Admin index (app/views/super_admin/application/index.html.erb) with the turn filters in place of the search bar.
-    Classes used here must also appear in a file Tailwind scans (tailwind.config.js does not list automato_agents/). %>
+<%# The Super Admin index (app/views/super_admin/application/index.html.erb) with the turn filters in place of the search bar. %>
 <% content_for(:title) { display_resource_name(page.resource_name) } %>
 
 <%= render "page_header",
            title: content_for(:title),
-           description: pluralize(number_with_delimiter(resources.total_count), page.resource_name.humanize.downcase) %>
+           description: t("automato_agents.super_admin.runs.count", count: resources.total_count, formatted: number_with_delimiter(resources.total_count)) %>
 
 <%= form_tag super_admin_automato_agents_runs_path, method: :get, class: "mb-4 flex flex-wrap items-center gap-x-3 gap-y-2" do %>
   <% %i[team_id conversation_id].each do |key| %>
@@ -21,6 +20,12 @@
                    options_for_select(AutomatoAgents::Run::STATUSES.map { |status| [t("automato_agents.run_statuses.#{status}"), status] }, params[:status]),
                    include_blank: t("automato_agents.super_admin.runs.all_statuses"),
                    class: ui(:select), aria: { label: t("activerecord.attributes.automato_agents/run.status") } %>
+  </div>
+  <div class="min-w-40">
+    <%= select_tag :origin,
+                   options_for_select(SuperAdmin::AutomatoAgents::RunsController::ORIGINS.map { |origin| [t("automato_agents.super_admin.runs.origins.#{origin}"), origin] }, params[:origin]),
+                   include_blank: t("automato_agents.super_admin.runs.all_origins"),
+                   class: ui(:select), aria: { label: t("automato_agents.super_admin.runs.origin") } %>
   </div>
   <div class="min-w-40">
     <%= date_field_tag :from, params[:from], class: ui(:input), aria: { label: t("automato_agents.super_admin.runs.from") }, title: t("automato_agents.super_admin.runs.from") %>

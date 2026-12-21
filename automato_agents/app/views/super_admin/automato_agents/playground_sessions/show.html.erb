@@ -1,0 +1,120 @@
+<%# A playground session: the test conversation, each agent reply with the details of its turn, and the form to write as the customer. %>
+<%
+  scope = "automato_agents.super_admin.playground_sessions"
+  version = playground_session.agent_version
+  messages = playground_session.messages.includes(attachments: { file_attachment: :blob }, run: :steps).to_a
+  last_replies = playground_last_replies(messages)
+  awaiting_reply = playground_session.awaiting_reply?
+  handoff_step = playground_handoff_step(playground_session) if playground_session.handed_off?
+%>
+<% content_for(:title) { t("#{scope}.title", id: playground_session.id) } %>
+<% content_for(:head) { tag.meta("http-equiv": "refresh", content: AutomatoAgents::PlaygroundHelper::REFRESH_SECONDS) } if awaiting_reply %>
+
+<%= render "page_header", title: content_for(:title), back: display_resource_name("automato_agents/playground_session") do %>
+  <%= render "button",
+             label: t("#{scope}.new_conversation"),
+             icon: "i-lucide-plus size-4",
+             variant: :secondary,
+             post_to: super_admin_automato_agents_playground_sessions_path,
+             params: { "automato_agents_playground_session[team_id]" => playground_session.team_id,
+                       "automato_agents_playground_session[agent_version_id]" => playground_session.agent_version_id } %>
+<% end %>
+
+<div class="space-y-6">
+  <fieldset class="rounded-xl border border-n-weak bg-n-solid-1 min-w-0">
+    <dl class="-mb-px grid grid-cols-1 px-4 sm:grid-cols-2 sm:gap-x-8 xl:grid-cols-3">
+      <%= render "attribute", label: t("activerecord.attributes.automato_agents/playground_session.team") do %>
+        <%= link_to playground_session.team.name, [namespace, playground_session.team] %>
+      <% end %>
+      <%= render "attribute", label: t("activerecord.attributes.automato_agents/playground_session.agent_version") do %>
+        <% if version %>
+          <%= link_to t("automato_agents.super_admin.active_version.version", number: version.number, name: version.display_name), [namespace, version] %>
+          <%= render "badge", label: t("#{scope}.draft"), tone: :warning if version.draft? %>
+        <% else %>
+          <%= t("automato_agents.super_admin.active_version.none") %>
+        <% end %>
+      <% end %>
+      <%= render "attribute", label: t("activerecord.attributes.automato_agents/playground_session.author") do %>
+        <%= playground_session.author&.name || "—" %>
+      <% end %>
+      <%= render "attribute", label: t("#{scope}.total_cost") do %>
+        <span class="tabular-nums">US$ <%= playground_session.total_cost_usd.round(6) %></span>
+      <% end %>
+    </dl>
+  </fieldset>
+
+  <%= render "card", title: t("#{scope}.conversation"), count: messages.size do %>
+    <% if messages.empty? %>
+      <p class="px-4 py-3 text-body-main text-n-slate-11"><%= t("#{scope}.empty") %></p>
+    <% end %>
+    <ul class="divide-y divide-n-weak">
+      <% messages.each do |message| %>
+        <li class="px-4 py-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <%= render "badge", label: t("#{scope}.roles.#{message.role}"), tone: (message.customer? ? :neutral : :info) %>
+            <span class="text-label-small tabular-nums text-n-slate-11"><%= l(message.created_at, format: :short) %></span>
+          </div>
+          <% if message.content.present? %>
+            <p class="mt-1 whitespace-pre-wrap break-words text-body-main text-n-slate-12"><%= message.content %></p>
+          <% end %>
+          <% message.attachments.each do |attachment| %>
+            <div class="mt-2 text-label-small text-n-slate-11">
+              <span class="i-lucide-paperclip size-4"></span>
+              <%= attachment.file.filename %>
+              <% if (text = playground_attachment_text(attachment)) %>
+                <p class="mt-1 whitespace-pre-wrap break-words text-body-main text-n-slate-12"><%= t("#{scope}.attachment_text") %> <%= text %></p>
+              <% end %>
+            </div>
+          <% end %>
+          <% if last_replies.include?(message) && (run = message.run) %>
+            <div class="mt-2 space-y-1 rounded-lg border border-n-weak px-3 py-2 text-label-small text-n-slate-11">
+              <% chunks = playground_chunks(run) %>
+              <div>
+                <span class="font-medium"><%= t("#{scope}.chunks") %>:</span>
+                <% if chunks.empty? %>
+                  <%= t("#{scope}.no_chunks") %>
+                <% else %>
+                  <%= safe_join(chunks.map { |chunk| t("#{scope}.chunk", title: chunk["source_title"], score: chunk["score"].to_f.round(4)) }, "; ") %>
+                <% end %>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                <% models = playground_models(run) %>
+                <span><%= t("#{scope}.model") %>: <%= models.any? ? models.join(", ") : "—" %></span>
+                <span><%= t("#{scope}.duration") %>: <%= (duration = playground_duration_ms(run)) ? "#{duration} ms" : "—" %></span>
+                <span><%= t("#{scope}.cost") %>: <%= run.cost_usd ? "US$ #{run.cost_usd.round(6)}" : "—" %></span>
+                <%= render "badge", label: t("automato_agents.run_statuses.#{run.status}"), tone: (run.status == "failed" ? :danger : :neutral) %>
+                <%= link_to t("#{scope}.turn_link", id: run.id), [namespace, run] %>
+              </div>
+            </div>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
+
+  <% if handoff_step %>
+    <%= render "alert" do %>
+      <%= t("#{scope}.handed_off",
+            destination: playground_destination_name(handoff_step.output["destination"], playground_session.account),
+            rule: t("automato_agents.handoff.rules.#{playground_session.handed_off_rule}")) %>
+    <% end %>
+  <% elsif awaiting_reply %>
+    <p class="text-body-main text-n-slate-11"><%= t("#{scope}.awaiting_reply") %></p>
+  <% end %>
+
+  <% if playground_session.accepts_messages? %>
+    <%= form_tag messages_super_admin_automato_agents_playground_session_path(playground_session), multipart: true,
+                 class: "rounded-xl border border-n-weak bg-n-solid-1 space-y-3 px-4 py-3" do %>
+      <div>
+        <%= label_tag :content, t("#{scope}.content"), class: "text-body-main text-n-slate-11" %>
+        <%= text_area_tag :content, nil, rows: 3, class: ui(:input, "mt-1") %>
+      </div>
+      <div>
+        <%= label_tag :files, t("#{scope}.files"), class: "text-body-main text-n-slate-11" %>
+        <%= file_field_tag "files[]", multiple: true, id: :files,
+                           class: "block w-full text-body-main text-n-slate-11 file:me-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-solid file:border-n-slate-6 file:bg-n-solid-1 file:px-3 file:text-button file:text-n-slate-12" %>
+      </div>
+      <%= render "button", label: t("#{scope}.send"), icon: "i-lucide-send size-4", type: :submit %>
+    <% end %>
+  <% end %>
+</div>

@@ -112,6 +112,25 @@ RSpec.describe AutomatoAgents::Budget do
       expect(budget.status).to eq(:ok)
     end
 
+    it 'leaves the playground turns out, which stay in the ledger, while the conversation turns count' do
+      configure(monthly_budget_brl: 10)
+      team = create(:automato_agents_team, account: account)
+      session = create(:automato_agents_playground_session, team: team)
+      playground_run = AutomatoAgents::Run.create!(account: account, team: team, playground_session: session, status: 'succeeded')
+      create(:automato_agents_usage_entry, account: account, run: playground_run, cost_usd: 50, created_at: 1.hour.ago)
+      spend(1, at: 1.hour.ago)
+
+      expect(budget.status).to eq(:ok)
+      expect(budget.spent_brl).to eq(5)
+      expect(AutomatoAgents::UsageEntry.where(account: account).sum(:cost_usd)).to eq(51)
+
+      conversation_run = AutomatoAgents::Run.create!(account: account, team: team, conversation: create(:conversation, account: account),
+                                                     status: 'succeeded')
+      create(:automato_agents_usage_entry, account: account, run: conversation_run, cost_usd: 1, created_at: 1.hour.ago)
+
+      expect(described_class.new(account).status).to eq(:exceeded)
+    end
+
     it 'is exceeded from the start with a zero budget' do
       configure(monthly_budget_brl: 0)
 
