@@ -33,12 +33,14 @@ class AutomatoAgents::Media::MessageText
     [@message.content.presence, *attachments.map { |attachment| attachment_part(attachment) }].compact.join("\n")
   end
 
-  # The content and the text of each attachment, without labels, data tags or notes. A sticker is
-  # left out: it is a reaction, and its text describes a picture, not what the customer asks.
+  # The text of each attachment and then the content, without labels, data tags or notes. The
+  # content (an attachment caption, often the question) goes last, so it survives when the search
+  # keeps only the end of a long query. A sticker is left out: it is a reaction, and its text
+  # describes a picture, not what the customer asks.
   def words
     texts = attachments.reject { |attachment| AutomatoAgents::Media::Kind.of(attachment) == :sticker }
                        .map { |attachment| @attachment_texts[attachment.id] }
-    [@message.content, *texts].compact_blank.join("\n")
+    [*texts, @message.content].compact_blank.join("\n")
   end
 
   private
