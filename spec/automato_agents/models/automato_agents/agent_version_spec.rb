@@ -101,10 +101,121 @@ RSpec.describe AutomatoAgents::AgentVersion do
     end
   end
 
+  describe 'handoff rules' do
+    let(:account) { team.account }
+    let(:chatwoot_team) { create(:team, account: account) }
+    let(:inbox) { create(:inbox, account: account) }
+    let(:agent) { create(:user, account: account) }
+
+    before do
+      create(:automato_agents_team_inbox, team: team, inbox: inbox)
+      create(:inbox_member, inbox: inbox, user: agent)
+    end
+
+    def version_with(rules)
+      build(:automato_agents_agent_version, team: team, handoff_rules: rules)
+    end
+
+    def a_rule(**attributes)
+      { 'enabled' => true, 'message' => 'Já te passo para a equipe.' }.merge(attributes.stringify_keys)
+    end
+
+    it 'saves without rules (an empty hash, the default)' do
+      expect(create_version.handoff_rules).to eq({})
+    end
+
+    it 'saves every rule with its message, destination, count and topics' do
+      rules = {
+        'human_request' => a_rule(destination: { 'type' => 'agent', 'id' => agent.id }),
+        'unknown_answer' => a_rule(after: 5, destination: { 'type' => 'team', 'id' => chatwoot_team.id }),
+        'sensitive_topics' => a_rule(topics: ['Cancelamento', 'x' * 200], destination: { 'type' => 'none' }),
+        'outside_hours' => a_rule
+      }
+
+      version = create_version(handoff_rules: rules)
+
+      expect(version.reload.handoff_rules).to eq(rules)
+      expect(version.handoff.enabled_decision_rules).to eq(%w[human_request unknown_answer sensitive_topics])
+    end
+
+    it 'rejects a shape out of the schema: unknown keys, wrong types, out of range counts, too long texts or too many topics' do
+      invalid = [
+        { 'transfer' => a_rule },
+        { 'human_request' => a_rule(enabled: 'yes') },
+        { 'human_request' => a_rule(extra: 1) },
+        { 'human_request' => { 'message' => 'Sem enabled' } },
+        { 'human_request' => a_rule(message: 'x' * 1001) },
+        { 'human_request' => a_rule(destination: { 'type' => 'inbox', 'id' => 1 }) },
+        { 'unknown_answer' => a_rule(after: 0) },
+        { 'unknown_answer' => a_rule(after: 6) },
+        { 'unknown_answer' => a_rule(after: '2') },
+        { 'sensitive_topics' => a_rule(topics: ['x' * 201]) },
+        { 'sensitive_topics' => a_rule(topics: Array.new(21) { |index| "Tema #{index}" }) },
+        { 'outside_hours' => a_rule(destination: { 'type' => 'none' }) },
+        []
+      ]
+
+      invalid.each do |rules|
+        expect(version_with(rules)).not_to be_valid, "expected #{rules.inspect} to be invalid"
+      end
+    end
+
+    it 'requires the message of a rule that is on, and the topics of the sensitive topics rule' do
+      version = version_with(
+        'human_request' => a_rule(message: '  '),
+        'sensitive_topics' => a_rule(topics: []),
+        'unknown_answer' => { 'enabled' => false }
+      )
+
+      expect(version).not_to be_valid
+      expect(version.errors[:handoff_rules]).to contain_exactly(
+        'needs the message of "Request for a person" while the rule is on',
+        'needs at least one topic in "Sensitive topics" while the rule is on'
+      )
+    end
+
+    it 'accepts as agents only those a handoff can assign: confirmed members of the team inboxes, or administrators' do
+      administrator = create(:user, account: account, role: :administrator)
+      outsider = create(:user, account: account)
+      unconfirmed = create(:user, account: account, skip_confirmation: false)
+      create(:inbox_member, inbox: inbox, user: unconfirmed)
+      member_of_another_inbox = create(:user, account: account)
+      create(:inbox_member, inbox: create(:inbox, account: account), user: member_of_another_inbox)
+
+      [agent, administrator].each do |user|
+        expect(version_with('human_request' => a_rule(destination: { 'type' => 'agent', 'id' => user.id }))).to be_valid
+      end
+      [outsider, unconfirmed, member_of_another_inbox].each do |user|
+        version = version_with('human_request' => a_rule(destination: { 'type' => 'agent', 'id' => user.id }))
+        expect(version).not_to be_valid
+        expect(version.errors[:handoff_rules]).to eq(
+          ['must send "Request for a person" to a confirmed agent of an inbox of the team, or an administrator of the account']
+        )
+      end
+    end
+
+    it 'requires destinations of the account of the version, even on rules that are off' do
+      other_account = create(:account)
+      version = version_with(
+        'human_request' => a_rule(destination: { 'type' => 'team', 'id' => create(:team, account: other_account).id }),
+        'unknown_answer' => { 'enabled' => false, 'destination' => { 'type' => 'agent', 'id' => create(:user, account: other_account).id } },
+        'sensitive_topics' => a_rule(topics: ['Preço'], destination: { 'type' => 'team' })
+      )
+
+      expect(version).not_to be_valid
+      expect(version.errors[:handoff_rules]).to contain_exactly(
+        'must send "Request for a person" to a team of the account of the version',
+        'must send "Unknown answer" to a confirmed agent of an inbox of the team, or an administrator of the account',
+        'must send "Sensitive topics" to a team of the account of the version'
+      )
+    end
+  end
+
   describe '#restore!' do
     it 'creates a new active version with the content of the restored one and a note' do
+      rules = { 'human_request' => { 'enabled' => false }, 'unknown_answer' => { 'enabled' => true, 'after' => 2, 'message' => 'Já volto.' } }
       old = create_version(display_name: 'Ana', persona: 'Recepcionista', tone: 'Formal', instructions: 'Agende consultas',
-                           greeting: 'Olá!', max_response_chars: 300, model: 'openai/gpt-5-mini', note: 'Primeira')
+                           greeting: 'Olá!', max_response_chars: 300, model: 'openai/gpt-5-mini', note: 'Primeira', handoff_rules: rules)
       create_version(display_name: 'Bia')
 
       restored = old.restore!(author: super_admin)
@@ -112,7 +223,7 @@ RSpec.describe AutomatoAgents::AgentVersion do
       expect(restored).to have_attributes(
         number: 3, display_name: 'Ana', persona: 'Recepcionista', tone: 'Formal', instructions: 'Agende consultas',
         greeting: 'Olá!', max_response_chars: 300, model: 'openai/gpt-5-mini', author_id: super_admin.id,
-        note: 'Restored from version 1'
+        note: 'Restored from version 1', handoff_rules: rules
       )
       expect(team.reload.active_version).to eq(restored)
       expect(described_class.where(team: team).order(:number).pluck(:display_name)).to eq(%w[Ana Bia Ana])

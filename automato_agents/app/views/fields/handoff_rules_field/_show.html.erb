@@ -1,0 +1,23 @@
+<% rules = field.rules %>
+<ul class="space-y-2">
+  <% field.rule_names.each do |rule| %>
+    <li>
+      <span class="font-medium"><%= t("automato_agents.handoff.rules.#{rule}") %>:</span>
+      <% if rules.enabled?(rule) %>
+        <%= t("automato_agents.super_admin.handoff_rules.enabled") %>
+        <% if field.destination?(rule) %>
+          · <%= t("automato_agents.super_admin.handoff_rules.destination") %>: <%= field.destination_label(rule) %>
+        <% end %>
+        <% if rule == "unknown_answer" %>
+          · <%= t("automato_agents.super_admin.handoff_rules.after_short", count: rules.after) %>
+        <% end %>
+        <% if rule == "sensitive_topics" %>
+          · <%= t("automato_agents.super_admin.handoff_rules.topics_short") %>: <%= rules.topics.join("; ") %>
+        <% end %>
+        <div class="text-n-slate-11 whitespace-pre-line"><%= rules.message(rule) %></div>
+      <% else %>
+        <span class="text-n-slate-11"><%= t("automato_agents.super_admin.handoff_rules.rule_off") %></span>
+      <% end %>
+    </li>
+  <% end %>
+</ul>

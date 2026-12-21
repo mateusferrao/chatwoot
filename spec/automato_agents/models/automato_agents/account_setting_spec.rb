@@ -238,10 +238,10 @@ RSpec.describe AutomatoAgents::AccountSetting do
   describe 'knowledge search' do
     let(:setting) { create(:automato_agents_account_setting, account: account) }
 
-    it 'uses 5 chunks, a 0.3 cosine similarity and the "confirm with the team" guide by default' do
+    it 'uses 5 chunks, a 0.3 cosine similarity and a guide that promises no callback by default' do
       expect(described_class.for(account)).to have_attributes(
         knowledge_top_k: 5, knowledge_min_similarity: BigDecimal('0.3'),
-        unknown_answer_guide: 'Diga que vai confirmar com a equipe e siga entendendo a necessidade do cliente.'
+        unknown_answer_guide: 'Diga que não tem essa informação e siga entendendo a necessidade do cliente.'
       )
     end
 

@@ -165,6 +165,129 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
       expect(response.body).to include('Default agent (no saved version)')
     end
 
+    describe 'human handoff rules' do
+      let(:chatwoot_team) { create(:team, account: account, name: 'Financeiro') }
+      let(:human_agent) { create(:user, account: account, name: 'Bia Atendente') }
+      # pt-BR in the Super Admin too (it does not switch the locale), since it is saved for the customer
+      let(:default_message) { 'Certo! Vou te passar para uma pessoa da nossa equipe, que vai continuar o seu atendimento por aqui.' }
+
+      let(:posted_rules) do
+        {
+          human_request: { enabled: '1', message: ' Já te passo para a equipe. ', destination: "agent:#{human_agent.id}" },
+          unknown_answer: { enabled: '1', message: 'Vou chamar a equipe.', destination: "team:#{chatwoot_team.id}", after: '3' },
+          sensitive_topics: { enabled: '0', message: '', destination: 'none', topics: "Cancelamento\r\n\r\n Procon \r\n" },
+          outside_hours: { enabled: '1', message: 'Fora do horário: amanhã te respondemos.' }
+        }
+      end
+
+      let(:stored_rules) do
+        {
+          'human_request' => { 'enabled' => true, 'message' => 'Já te passo para a equipe.',
+                               'destination' => { 'type' => 'agent', 'id' => human_agent.id } },
+          'unknown_answer' => { 'enabled' => true, 'message' => 'Vou chamar a equipe.', 'after' => 3,
+                                'destination' => { 'type' => 'team', 'id' => chatwoot_team.id } },
+          'sensitive_topics' => { 'enabled' => false, 'destination' => { 'type' => 'none' }, 'topics' => %w[Cancelamento Procon] },
+          'outside_hours' => { 'enabled' => true, 'message' => 'Fora do horário: amanhã te respondemos.' }
+        }
+      end
+
+      before do
+        inbox = create(:inbox, account: account)
+        create(:automato_agents_team_inbox, team: team, inbox: inbox)
+        create(:inbox_member, inbox: inbox, user: human_agent)
+      end
+
+      it 'creates a version with the rules of the structured fields' do
+        create_version(team_id: team.id, display_name: 'Clara', handoff_rules: posted_rules)
+
+        version = AutomatoAgents::AgentVersion.sole
+        expect(response).to redirect_to("/super_admin/automato_agents/agent_versions/#{version.id}")
+        expect(version.handoff_rules).to eq(stored_rules)
+      end
+
+      it 'shows the rules of a version readably' do
+        version = save_version(handoff_rules: stored_rules)
+
+        get "/super_admin/automato_agents/agent_versions/#{version.id}"
+
+        body = CGI.unescapeHTML(response.body)
+        expect(body).to include('Human handoff', 'Request for a person', 'Destination: Bia Atendente', 'Já te passo para a equipe.',
+                                'Destination: financeiro', 'on unknown answer number 3', 'Outside working hours',
+                                'Fora do horário: amanhã te respondemos.')
+        expect(body).to match(%r{Sensitive topics:</span>\s*<span class="text-n-slate-11">Off})
+      end
+
+      it 'shows the default request for a person of a version saved before the rules' do
+        version = save_version
+
+        get "/super_admin/automato_agents/agent_versions/#{version.id}"
+
+        expect(CGI.unescapeHTML(response.body)).to include(default_message)
+      end
+
+      it 'prefills the rules of the active version, offering the teams and agents of the team account' do
+        save_version(handoff_rules: stored_rules)
+        create(:team, account: create(:account), name: 'Time de outra conta')
+        create(:user, account: account, name: 'Fora das caixas')
+        create(:user, account: account, role: :administrator, name: 'Ana Administradora')
+
+        get "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}"
+
+        body = CGI.unescapeHTML(response.body)
+        expect(body).to include('>Ana Administradora</option>')
+        expect(body).not_to include('Fora das caixas')
+        expect(body).to include('Já te passo para a equipe.', 'Fora do horário: amanhã te respondemos.', "Cancelamento\nProcon", 'value="3"',
+                                "<option selected=\"selected\" value=\"agent:#{human_agent.id}\">Bia Atendente</option>",
+                                "<option selected=\"selected\" value=\"team:#{chatwoot_team.id}\">financeiro</option>",
+                                'No destination (general queue)')
+        expect(body).not_to include('Time de outra conta')
+      end
+
+      it 'prefills the default request for a person for a team without versions, and offers no destination without a team' do
+        get "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}"
+        expect(CGI.unescapeHTML(response.body)).to include(default_message)
+
+        get '/super_admin/automato_agents/agent_versions/new'
+        expect(response.body).to include('Open this form from the team page')
+        expect(response.body).not_to include('value="team:')
+      end
+
+      it 'shows invalid rules on the form with 422: a rule on without message, or a destination of another account' do
+        other_team = create(:team, account: create(:account))
+        rules = posted_rules.merge(human_request: { enabled: '1', message: '', destination: "team:#{other_team.id}" })
+
+        create_version(team_id: team.id, display_name: 'Clara', handoff_rules: rules)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(CGI.unescapeHTML(response.body)).to include(
+          'Human handoff needs the message of "Request for a person" while the rule is on',
+          'Human handoff must send "Request for a person" to a team of the account of the version'
+        )
+        expect(AutomatoAgents::AgentVersion.count).to eq(0)
+      end
+
+      it 'restores the rules of a version' do
+        old = save_version(handoff_rules: stored_rules)
+        save_version
+
+        post "/super_admin/automato_agents/agent_versions/#{old.id}/restore"
+
+        expect(AutomatoAgents::AgentVersion.order(:id).last.handoff_rules).to eq(stored_rules)
+      end
+
+      it 'shows why a version whose destination left the account cannot be restored' do
+        old = save_version(handoff_rules: stored_rules)
+        chatwoot_team.destroy!
+
+        post "/super_admin/automato_agents/agent_versions/#{old.id}/restore"
+
+        expect(response).to redirect_to("/super_admin/automato_agents/agent_versions/#{old.id}")
+        expect(flash[:error]).to include('This version cannot be restored as it is',
+                                         'must send &quot;Unknown answer&quot; to a team of the account of the version')
+        expect(AutomatoAgents::AgentVersion.count).to eq(1)
+      end
+    end
+
     it 'lists the versions in the navigation' do
       get '/super_admin/automato_agents/agent_versions'
 

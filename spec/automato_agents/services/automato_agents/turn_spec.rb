@@ -14,7 +14,7 @@ RSpec.describe AutomatoAgents::Turn do
   let(:response_body) do
     {
       id: 'gen-1', object: 'chat.completion', model: model,
-      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: agent_reply } }],
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: agent_answer } }],
       usage: { prompt_tokens: 40, completion_tokens: 12, total_tokens: 52, cost: 0.00012345 }
     }
   end
@@ -44,6 +44,11 @@ RSpec.describe AutomatoAgents::Turn do
     with_modified_env AUTOMATO_AGENTS_OPENROUTER_API_KEY: api_key do
       perform_enqueued_jobs(only: AutomatoAgents::TurnJob)
     end
+  end
+
+  # the agent answers with the JSON of AutomatoAgents::Agents::Reply
+  def agent_answer
+    { resposta: agent_reply, passagem: 'nenhuma' }.to_json
   end
 
   def bot_replies
@@ -418,7 +423,7 @@ RSpec.describe AutomatoAgents::Turn do
     def stub_summaries
       summaries = 0
       stub_request(:post, completions_url).to_return do |request|
-        content = agent_reply
+        content = agent_answer
         if JSON.parse(request.body)['model'] == cheaper_model
           summaries += 1
           content = "Resumo #{summaries}"
@@ -1198,6 +1203,312 @@ RSpec.describe AutomatoAgents::Turn do
 
       expect(a_list_of_requests).to be_empty
       expect(AutomatoAgents::Run.sole.steps.map(&:kind)).to eq(%w[budget message_sent])
+    end
+  end
+
+  describe 'human handoff' do
+    let(:chatwoot_team) { create(:team, account: account, name: 'Financeiro') }
+
+    def human_message
+      'Certo, já te passo para alguém da equipe.'
+    end
+
+    def create_human_agent
+      create(:user, account: account, role: :agent, name: 'Bia')
+    end
+
+    def save_rules(rules)
+      create(:automato_agents_agent_version, team: team, handoff_rules: rules)
+    end
+
+    def a_rule(**attributes)
+      { 'enabled' => true, 'message' => human_message, 'destination' => { 'type' => 'none' } }.merge(attributes.stringify_keys)
+    end
+
+    # The agent answers with the given text and handoff value on every request.
+    def stub_answer(text, handoff)
+      body = response_body.deep_merge(
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: { resposta: text, passagem: handoff }.to_json } }]
+      )
+      stub_request(:post, completions_url).to_return(status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    def handoff_step
+      AutomatoAgents::Run.last.steps.find_by!(kind: 'handoff')
+    end
+
+    def unknown_answers_count
+      AutomatoAgents::ConversationState.find_by!(conversation_id: conversation.id).unknown_answers_count
+    end
+
+    def expect_handed_off_with(message)
+      expect(bot_replies.map(&:content)).to eq([message])
+      expect(conversation.reload).to have_attributes(status: 'open', ai_assignee: nil, assignee_agent_bot_id: nil, waiting_since: be_present)
+      run = AutomatoAgents::Run.last
+      expect(run).to have_attributes(status: 'succeeded', error_class: nil)
+      expect(run.steps.map(&:kind)).to eq(%w[llm_call message_sent handoff])
+    end
+
+    it 'asks OpenRouter for the JSON schema of the reply with the rules that are on, and records the cost as before' do
+      save_rules('human_request' => a_rule, 'unknown_answer' => a_rule(after: 2))
+
+      deliver('Vocês abrem no sábado?')
+      run_scheduled_turns
+
+      body = JSON.parse(a_list_of_requests.sole.body)
+      expect(body['response_format']).to eq(
+        'type' => 'json_schema',
+        'json_schema' => {
+          'name' => 'resposta_do_agente', 'strict' => true,
+          'schema' => {
+            'type' => 'object',
+            'properties' => {
+              'resposta' => { 'type' => 'string', 'description' => 'A mensagem para o cliente.' },
+              'passagem' => { 'type' => 'string', 'enum' => %w[pedido_humano nao_sei nenhuma] }
+            },
+            'required' => %w[resposta passagem],
+            'additionalProperties' => false
+          }
+        }
+      )
+      expect(body['provider']).to eq('require_parameters' => true)
+      expect(AutomatoAgents::Run.sole).to have_attributes(status: 'succeeded', cost_usd: BigDecimal('0.00012345'))
+      expect(AutomatoAgents::UsageEntry.sole).to have_attributes(input_tokens: 40, output_tokens: 12, cost_usd: BigDecimal('0.00012345'))
+      expect(AutomatoAgents::Run.sole.steps.first.output['content']).to eq(agent_answer)
+    end
+
+    it 'sends the agent text and keeps the conversation when the agent marks no handoff' do
+      deliver('Vocês abrem no sábado?')
+      run_scheduled_turns
+
+      expect(bot_replies.map(&:content)).to eq([agent_reply])
+      expect(conversation.reload).to have_attributes(status: 'pending', assignee_agent_bot_id: agent_bot.id)
+      expect(AutomatoAgents::Run.sole.steps.map(&:kind)).to eq(%w[llm_call message_sent])
+    end
+
+    it 'hands off a request for a person with the default message and no destination when the team has no version' do
+      stub_answer('Vou chamar alguém.', 'pedido_humano')
+
+      deliver('Quero falar com uma pessoa')
+      run_scheduled_turns
+
+      # pt-BR although the turn job runs in the app locale (en)
+      default_message = 'Certo! Vou te passar para uma pessoa da nossa equipe, que vai continuar o seu atendimento por aqui.'
+      expect(I18n.locale).to eq(:en)
+      expect_handed_off_with(default_message)
+      expect(conversation.reload).to have_attributes(assignee_id: nil, team_id: nil)
+      expect(handoff_step).to have_attributes(
+        name: 'human_request',
+        output: { 'rule' => 'human_request', 'destination' => { 'type' => 'none' }, 'destination_applied' => nil,
+                  'outside_hours' => false, 'message' => default_message }
+      )
+    end
+
+    it 'sends a request for a person to the team of the rule' do
+      save_rules('human_request' => a_rule(destination: { 'type' => 'team', 'id' => chatwoot_team.id }))
+      stub_answer('Vou chamar alguém.', 'pedido_humano')
+
+      deliver('Quero falar com um atendente')
+      run_scheduled_turns
+
+      expect_handed_off_with(human_message)
+      expect(conversation.reload.team).to eq(chatwoot_team)
+      expect(handoff_step.output).to include('destination' => { 'type' => 'team', 'id' => chatwoot_team.id }, 'destination_applied' => true)
+    end
+
+    it 'assigns the agent of the rule when the agent is in the inbox' do
+      human_agent = create_human_agent
+      create(:inbox_member, inbox: inbox, user: human_agent)
+      save_rules('human_request' => a_rule(destination: { 'type' => 'agent', 'id' => human_agent.id }))
+      stub_answer('Vou chamar alguém.', 'pedido_humano')
+
+      deliver('Quero falar com um humano')
+      run_scheduled_turns
+
+      expect_handed_off_with(human_message)
+      expect(conversation.reload.assignee).to eq(human_agent)
+      expect(handoff_step.output).to include('destination_applied' => true)
+    end
+
+    it 'leaves the conversation in the general queue when the agent of the rule left the inbox' do
+      human_agent = create_human_agent
+      membership = create(:inbox_member, inbox: inbox, user: human_agent)
+      save_rules('human_request' => a_rule(destination: { 'type' => 'agent', 'id' => human_agent.id }))
+      membership.destroy!
+      stub_answer('Vou chamar alguém.', 'pedido_humano')
+
+      deliver('Quero falar com um humano')
+      run_scheduled_turns
+
+      expect_handed_off_with(human_message)
+      expect(conversation.reload.assignee).to be_nil
+      expect(handoff_step.output).to include('destination_applied' => false)
+    end
+
+    it 'leaves a conversation a person took while the message was sent with that person, skipping the destination' do
+      save_rules('human_request' => a_rule(destination: { 'type' => 'team', 'id' => chatwoot_team.id }))
+      stub_answer('Vou chamar alguém.', 'pedido_humano')
+      person = create_human_agent
+      allow(AutomatoAgents::Chatwoot::Replier).to receive(:send_text).and_wrap_original do |original, **arguments|
+        original.call(**arguments).tap do
+          Conversations::AssignmentService.new(conversation: Conversation.find(conversation.id), assignee_id: person.id).perform
+        end
+      end
+
+      deliver('Quero falar com uma pessoa')
+      run_scheduled_turns
+
+      expect(bot_replies.map(&:content)).to eq([human_message])
+      expect(conversation.reload).to have_attributes(status: 'open', assignee: person, team_id: nil)
+      expect(AutomatoAgents::Run.sole).to have_attributes(status: 'succeeded')
+      expect(handoff_step.output).to eq('rule' => 'human_request', 'outside_hours' => false, 'message' => human_message,
+                                        'skipped' => 'taken_by_human')
+    end
+
+    it 'hands off a sensitive topic with the message and destination of its rule' do
+      save_rules('sensitive_topics' => a_rule(topics: ['Cancelamento'], message: 'Um especialista já te responde.',
+                                              destination: { 'type' => 'team', 'id' => chatwoot_team.id }))
+      stub_answer('Entendo.', 'tema_sensivel')
+
+      deliver('Quero cancelar meu contrato')
+      run_scheduled_turns
+
+      expect_handed_off_with('Um especialista já te responde.')
+      expect(conversation.reload.team).to eq(chatwoot_team)
+      expect(handoff_step).to have_attributes(name: 'sensitive_topics')
+    end
+
+    describe 'unknown answers' do
+      before do
+        save_rules('unknown_answer' => a_rule(after: 2, message: 'Vou chamar a equipe para te responder.'))
+        stub_answer('Não tenho essa informação.', 'nao_sei')
+      end
+
+      it 'answers the first ones with the agent text, counting them, without handing off' do
+        deliver('Vocês fazem implante?')
+        run_scheduled_turns
+
+        expect(bot_replies.map(&:content)).to eq(['Não tenho essa informação.'])
+        expect(conversation.reload).to have_attributes(status: 'pending', assignee_agent_bot_id: agent_bot.id)
+        expect(AutomatoAgents::Run.last.steps.map(&:kind)).to eq(%w[llm_call message_sent])
+        expect(unknown_answers_count).to eq(1)
+      end
+
+      it 'hands off on the after-th unknown answer with the rule message, starting the count over' do
+        deliver('Vocês fazem implante?')
+        run_scheduled_turns
+        deliver('E clareamento?')
+        run_scheduled_turns
+
+        expect(bot_replies.map(&:content)).to eq(['Não tenho essa informação.', 'Vou chamar a equipe para te responder.'])
+        expect(conversation.reload).to have_attributes(status: 'open', ai_assignee: nil)
+        expect(handoff_step).to have_attributes(name: 'unknown_answer')
+        expect(unknown_answers_count).to eq(0)
+      end
+
+      it 'starts the count over when the conversation is resolved' do
+        deliver('Vocês fazem implante?')
+        run_scheduled_turns
+        expect(unknown_answers_count).to eq(1)
+
+        perform_enqueued_jobs(only: EventDispatcherJob) { conversation.reload.resolved! }
+        deliver('E clareamento?')
+        run_scheduled_turns
+
+        expect(bot_replies.map(&:content)).to eq(['Não tenho essa informação.'] * 2)
+        expect(unknown_answers_count).to eq(1)
+      end
+
+      it 'starts the count over when the conversation is returned to the agent' do
+        deliver('Vocês fazem implante?')
+        run_scheduled_turns
+
+        AutomatoAgents::Conversations::ResumeService.new(conversation: conversation.reload, user: nil).perform
+
+        expect(unknown_answers_count).to eq(0)
+      end
+    end
+
+    describe 'outside working hours' do
+      before do
+        inbox.update!(working_hours_enabled: true)
+        inbox.working_hours.each { |working_hour| working_hour.update!(closed_all_day: true, open_all_day: false) }
+        stub_answer('Vou chamar alguém.', 'pedido_humano')
+      end
+
+      it 'swaps the message of the handoff, keeping the destination of the rule' do
+        save_rules(
+          'human_request' => a_rule(destination: { 'type' => 'team', 'id' => chatwoot_team.id }),
+          'outside_hours' => { 'enabled' => true, 'message' => 'Nosso horário acabou; amanhã cedo alguém te responde.' }
+        )
+
+        deliver('Quero falar com uma pessoa')
+        run_scheduled_turns
+
+        expect_handed_off_with('Nosso horário acabou; amanhã cedo alguém te responde.')
+        expect(conversation.reload.team).to eq(chatwoot_team)
+        expect(handoff_step.output).to include('outside_hours' => true, 'message' => 'Nosso horário acabou; amanhã cedo alguém te responde.')
+      end
+
+      it 'keeps the rule message when the outside hours rule is off' do
+        save_rules('human_request' => a_rule, 'outside_hours' => { 'enabled' => false, 'message' => 'Fora do horário.' })
+
+        deliver('Quero falar com uma pessoa')
+        run_scheduled_turns
+
+        expect_handed_off_with(human_message)
+        expect(handoff_step.output).to include('outside_hours' => false)
+      end
+
+      it 'keeps the rule message when the inbox has no working hours' do
+        inbox.update!(working_hours_enabled: false)
+        save_rules('human_request' => a_rule, 'outside_hours' => { 'enabled' => true, 'message' => 'Fora do horário.' })
+
+        deliver('Quero falar com uma pessoa')
+        run_scheduled_turns
+
+        expect_handed_off_with(human_message)
+      end
+    end
+
+    describe 'an answer out of the schema' do
+      def expect_failed_answer(error_class)
+        run = AutomatoAgents::Run.sole
+        expect(run).to have_attributes(status: 'failed', error_class: error_class)
+        expect(run.steps.map(&:kind)).to eq(%w[llm_call error])
+        expect(bot_replies.map(&:content)).to eq([fallback_message])
+        expect(conversation.reload).to have_attributes(status: 'open', ai_assignee: nil, waiting_since: be_present)
+      end
+
+      it 'fails the turn on text that is not JSON' do
+        stub_request(:post, completions_url).to_return(
+          status: 200, headers: { 'Content-Type' => 'application/json' },
+          body: response_body.deep_merge(choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: agent_reply } }]).to_json
+        )
+
+        deliver('Oi')
+        run_scheduled_turns
+
+        expect_failed_answer('JSON::ParserError')
+      end
+
+      it 'fails the turn on a handoff of a rule that is off, or a missing key' do
+        stub_answer('Entendo.', 'tema_sensivel')
+
+        deliver('Oi')
+        run_scheduled_turns
+
+        expect_failed_answer('AutomatoAgents::Agents::Reply::InvalidError')
+      end
+
+      it 'fails the turn on a blank text without a handoff' do
+        stub_answer(' ', 'nenhuma')
+
+        deliver('Oi')
+        run_scheduled_turns
+
+        expect_failed_answer('AutomatoAgents::Turn::BlankTextError')
+      end
     end
   end
 end

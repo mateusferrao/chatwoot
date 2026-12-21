@@ -55,6 +55,15 @@ RSpec.describe AutomatoAgents::ConversationState do
       expect(described_class.paused?(conversation)).to be(false)
     end
 
+    it 'starts the count of unknown answers over when the agent is back' do
+      state.update!(unknown_answers_count: 2)
+      state.pause!(user)
+
+      state.activate!
+
+      expect(state.reload.unknown_answers_count).to eq(0)
+    end
+
     it 'pauses without a user (reply sent from the native app)' do
       state.pause!(nil)
 

@@ -18,13 +18,27 @@ class SuperAdmin::AutomatoAgents::AgentVersionsController < SuperAdmin::Automato
     redirect_to [namespace, version], notice: translate_with_resource('create.success'), status: :see_other
   end
 
+  # A version whose handoff destination is no longer of the account (a team deleted since) cannot
+  # be restored as it is: the errors are shown on its page.
   def restore
     version = requested_resource.restore!(author: current_super_admin)
     notice = t('automato_agents.super_admin.agent_versions.restored', number: requested_resource.number, new_number: version.number)
     redirect_to [namespace, version], notice: notice, status: :see_other
+  rescue ActiveRecord::RecordInvalid => e
+    # the Super Admin renders flashes as HTML; team and agent names come from the account
+    alert = t('automato_agents.super_admin.agent_versions.restore_failed', errors: ERB::Util.html_escape(e.record.errors.full_messages.to_sentence))
+    redirect_to [namespace, requested_resource], flash: { error: alert }, status: :see_other
   end
 
   private
+
+  # The handoff rules come from structured fields (AutomatoAgents::HandoffRulesField).
+  def resource_params
+    permitted = super.to_h
+    return permitted unless permitted.key?(:handoff_rules)
+
+    permitted.merge(handoff_rules: ::AutomatoAgents::HandoffRulesField.stored_value(permitted[:handoff_rules]))
+  end
 
   # index?team_id= lists the versions of one team
   def scoped_resource

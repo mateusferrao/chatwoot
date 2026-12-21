@@ -5,6 +5,7 @@
 #  id                 :bigint           not null, primary key
 #  display_name       :string           not null
 #  greeting           :text
+#  handoff_rules      :jsonb            not null
 #  instructions       :text
 #  max_response_chars :integer
 #  model              :string
@@ -29,7 +30,7 @@
 # stays linear.
 class AutomatoAgents::AgentVersion < ApplicationRecord
   # What a version configures; restoring copies these.
-  CONTENT_ATTRIBUTES = %w[display_name persona tone instructions greeting max_response_chars model].freeze
+  CONTENT_ATTRIBUTES = %w[display_name persona tone instructions greeting max_response_chars model handoff_rules].freeze
 
   belongs_to :account
   belongs_to :team, class_name: 'AutomatoAgents::Team', inverse_of: :agent_versions
@@ -40,6 +41,12 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
   validates :model, length: { maximum: 255 }
   # blank: no limit
   validates :max_response_chars, numericality: { only_integer: true, greater_than_or_equal_to: 50, less_than_or_equal_to: 4000 }, allow_nil: true
+  # Wrapped under its name: the core validator names each error after its JSON path, which then
+  # starts with handoff_rules (it has no name for the root of the validated hash).
+  validates_with JsonSchemaValidator,
+                 schema: { 'type' => 'object', 'properties' => { 'handoff_rules' => AutomatoAgents::HandoffRules::SCHEMA } },
+                 attribute_resolver: ->(version) { version.slice(:handoff_rules) }
+  validate :handoff_rules_complete, if: -> { AutomatoAgents::HandoffRules.valid_shape?(handoff_rules) }
 
   before_validation :assign_account, on: :create
   before_create :assign_number
@@ -53,6 +60,10 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
     team.active_version_id == id
   end
 
+  def handoff
+    AutomatoAgents::HandoffRules.new(handoff_rules)
+  end
+
   def restore!(author:)
     self.class.create!(
       team: team,
@@ -63,6 +74,37 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
   end
 
   private
+
+  # A rule that is on needs its message (and the sensitive topics rule, its topics). Destinations
+  # are checked on or off: a team of the version account, or an agent the handoff can assign
+  # (Team#handoff_agents), so no destination that never applies is stored.
+  def handoff_rules_complete
+    rules = handoff
+    handoff_rules.each_key do |rule|
+      rule_name = I18n.t("automato_agents.handoff.rules.#{rule}")
+      validate_enabled_handoff_rule(rules, rule, rule_name) if rules.enabled?(rule)
+      validate_handoff_destination(rules.destination(rule), rule_name)
+    end
+  end
+
+  def validate_enabled_handoff_rule(rules, rule, rule_name)
+    errors.add(:handoff_rules, :message_blank, rule: rule_name) if rules.message(rule).strip.empty?
+    errors.add(:handoff_rules, :topics_blank, rule: rule_name) if rule == 'sensitive_topics' && rules.topics.none?(&:present?)
+  end
+
+  def validate_handoff_destination(destination, rule_name)
+    return if destination['type'] == 'none' || handoff_destination_of_account?(destination)
+
+    errors.add(:handoff_rules, :"#{destination['type']}_destination_not_assignable", rule: rule_name)
+  end
+
+  # Without a team the version has no account, and the team is already required.
+  def handoff_destination_of_account?(destination)
+    return true if account.nil?
+
+    destinations = destination['type'] == 'team' ? account.teams : team.handoff_agents
+    destination['id'].present? && destinations.exists?(id: destination['id'])
+  end
 
   def assign_account
     self.account_id = team&.account_id

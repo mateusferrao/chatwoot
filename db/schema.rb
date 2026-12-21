@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_21_154905) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_21_184520) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -351,7 +351,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_154905) do
     t.integer "knowledge_max_file_mb", default: 20, null: false
     t.integer "knowledge_top_k", default: 5, null: false
     t.decimal "knowledge_min_similarity", precision: 3, scale: 2, default: "0.3", null: false
-    t.text "unknown_answer_guide", default: "Diga que vai confirmar com a equipe e siga entendendo a necessidade do cliente.", null: false
+    t.text "unknown_answer_guide", default: "Diga que não tem essa informação e siga entendendo a necessidade do cliente.", null: false
     t.index ["account_id"], name: "index_automato_agents_account_settings_on_account_id", unique: true
   end
 
@@ -370,6 +370,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_154905) do
     t.bigint "author_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "handoff_rules", default: {}, null: false
     t.index ["account_id"], name: "index_automato_agents_agent_versions_on_account_id"
     t.index ["team_id", "number"], name: "index_automato_agents_agent_versions_on_team_id_and_number", unique: true
   end
@@ -385,6 +386,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_154905) do
     t.datetime "updated_at", null: false
     t.text "summary"
     t.bigint "summarized_through_message_id"
+    t.integer "unknown_answers_count", default: 0, null: false
     t.index ["account_id"], name: "index_automato_agents_conversation_states_on_account_id"
     t.index ["conversation_id"], name: "index_automato_agents_conversation_states_on_conversation_id", unique: true
     t.index ["team_id"], name: "index_automato_agents_conversation_states_on_team_id"
