@@ -164,6 +164,10 @@ RSpec.describe 'Super Admin automato agents usage reports', type: :request do
 
       report(from: '2026-12-01', to: '2026-12-31')
       expect(response.body).not_to include('Sem Configuração')
+
+      # filtered on a period without its entries, the account stays picked in the select
+      report(account_id: unconfigured.id, from: '2026-12-01', to: '2026-12-31')
+      expect(response.body).to include(%(<option selected="selected" value="#{unconfigured.id}">Sem Configuração</option>))
     end
 
     it 'highlights the entries of a known cost left without a charge' do

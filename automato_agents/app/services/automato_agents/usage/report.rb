@@ -43,7 +43,7 @@ class AutomatoAgents::Usage::Report
     rows(@entries.left_joins(:run).group(origin).order(origin), origin)
   end
 
-  # The accounts with entries in the period (and the account asked for), as a subquery.
+  # The accounts with entries in the period (of the account asked for, when there is one), as a subquery.
   def account_ids
     @entries.select(:account_id)
   end

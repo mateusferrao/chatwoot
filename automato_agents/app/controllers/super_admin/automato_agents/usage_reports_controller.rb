@@ -14,7 +14,7 @@ class SuperAdmin::AutomatoAgents::UsageReportsController < SuperAdmin::AutomatoA
   def index
     account = filter_account
     report = ::AutomatoAgents::Usage::Report.new(days: filter_days, account_id: account&.id)
-    render locals: { report: report, account: account, accounts: filter_accounts(report) }
+    render locals: { report: report, account: account, accounts: filter_accounts(report, account) }
   end
 
   private
@@ -37,8 +37,11 @@ class SuperAdmin::AutomatoAgents::UsageReportsController < SuperAdmin::AutomatoA
 
   # the accounts the select offers: those with the agents layer configured and those with entries in the
   # period (with the agents layer never configured, or the account filtered)
-  def filter_accounts(report)
-    Account.where(id: ::AutomatoAgents::AccountSetting.select(:account_id)).or(Account.where(id: report.account_ids)).order(:name)
+  def filter_accounts(report, account)
+    Account.where(id: ::AutomatoAgents::AccountSetting.select(:account_id))
+           .or(Account.where(id: report.account_ids))
+           .or(Account.where(id: account&.id))
+           .order(:name)
   end
 
   def invalid_filter
