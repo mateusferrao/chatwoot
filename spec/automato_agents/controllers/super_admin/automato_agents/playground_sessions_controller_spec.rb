@@ -184,7 +184,10 @@ RSpec.describe 'Super Admin automato agents playground', type: :request do
                                    file: { io: StringIO.new('OggS'), filename: 'voz.ogg', content_type: 'audio/ogg' })
       run = answered_turn(question, 'O plano anual custa R$ 1.200.', cost_usd: BigDecimal('0.00012345'))
       run.add_step!(kind: 'knowledge_search', name: 'hybrid',
-                    output: { chunks: [{ rank: 1, source_title: 'Tabela de preços', score: 0.0327868 }] })
+                    output: { chunks: [
+                      { rank: 1, source_title: 'Tabela de preços', position: 2, score: 0.0327868, similarity: 0.7134 },
+                      { rank: 2, source_title: 'FAQ', position: 0, score: 0.0161, similarity: nil }
+                    ] })
       run.add_step!(kind: 'llm_call', name: 'google/gemini-3.1-flash-lite')
 
       get "/super_admin/automato_agents/playground_sessions/#{session.id}"
@@ -193,7 +196,8 @@ RSpec.describe 'Super Admin automato agents playground', type: :request do
       body = CGI.unescapeHTML(response.body)
       expect(body).to include("Playground ##{session.id}", 'Atendimento', 'Version 1: Ana', 'Quanto custa o plano anual?',
                               'voz.ogg', 'quanto custa o anual', 'O plano anual custa R$ 1.200.',
-                              'Tabela de preços (score 0.0328)', 'google/gemini-3.1-flash-lite', '2000 ms',
+                              'Tabela de preços, chunk 2 (similarity 0.71)', 'FAQ, chunk 0 (found by words only)',
+                              'google/gemini-3.1-flash-lite', '2000 ms',
                               'US$ 0.000123', "/super_admin/automato_agents/runs/#{run.id}", 'Session cost')
       expect(body).not_to include(refresh_meta)
       expect(body).to include(%(action="/super_admin/automato_agents/playground_sessions/#{session.id}/messages"))
