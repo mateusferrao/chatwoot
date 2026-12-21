@@ -389,6 +389,8 @@ en:
         margin_brl: 'Estimated margin (BRL)'
         unknown_cost_calls: 'Calls without a known cost'
         unknown_cost_hint: 'out of the charge and the budget'
+        unbilled_calls: 'Calls with a cost and no charge'
+        unbilled_hint: 'recorded by an older version during a deploy: out of the charge and the budget. AutomatoAgents::Usage::BillingBackfill charges them and is idempotent (it only touches these entries).'
         by_kind: 'By kind'
         by_origin: 'By origin'
         by_account: 'By account'

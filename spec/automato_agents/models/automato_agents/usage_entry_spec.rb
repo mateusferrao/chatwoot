@@ -51,5 +51,19 @@ RSpec.describe AutomatoAgents::UsageEntry do
 
       expect(counts).to eq('conversation' => 2, 'playground' => 1, 'knowledge' => 1)
     end
+
+    it 'keeps the entries of a deleted conversation as conversation, though their run is gone' do
+      account = create(:account)
+      team = create(:automato_agents_team, account: account)
+      conversation = create(:conversation, account: account)
+      run = AutomatoAgents::Run.create!(account: account, team: team, conversation: conversation, status: 'succeeded')
+      entry = create(:automato_agents_usage_entry, account: account, run: run, conversation_id: conversation.id)
+
+      conversation.destroy!
+
+      expect(entry.reload.run_id).to be_nil
+      origin = described_class.origin_expression
+      expect(described_class.where(account: account).left_joins(:run).group(origin).count).to eq('conversation' => 1)
+    end
   end
 end

@@ -4,8 +4,11 @@
 # entry is loaded.
 class AutomatoAgents::Usage::Report
   # cost_brl: the real cost at the dollar rate frozen in each entry. margin_brl: what was charged above
-  # it (negative for the playground, which costs the Automato and is charged zero).
-  Row = Data.define(:key, :calls, :input_tokens, :output_tokens, :cost_usd, :billed_brl, :cost_brl, :unknown_cost_calls) do
+  # it (negative for the playground, which costs the Automato and is charged zero). unbilled_calls: entries
+  # of a known cost without a charge, recorded by code older than the billing (a deploy window); they are
+  # out of the charge and the budget until AutomatoAgents::Usage::BillingBackfill runs again.
+  Row = Data.define(:key, :calls, :input_tokens, :output_tokens, :cost_usd, :billed_brl, :cost_brl, :unknown_cost_calls,
+                    :unbilled_calls) do
     def margin_brl
       billed_brl - cost_brl
     end
@@ -40,6 +43,11 @@ class AutomatoAgents::Usage::Report
     rows(@entries.left_joins(:run).group(origin).order(origin), origin)
   end
 
+  # The accounts with entries in the period (and the account asked for), as a subquery.
+  def account_ids
+    @entries.select(:account_id)
+  end
+
   # Keyed by [account_id, account name], by name.
   def by_account
     name = Account.arel_table[:name]
@@ -56,12 +64,14 @@ class AutomatoAgents::Usage::Report
   end
 
   def row(key, values)
-    calls, input_tokens, output_tokens, cost_usd, billed_brl, cost_brl, priced_calls = values
+    calls, input_tokens, output_tokens, cost_usd, billed_brl, cost_brl, priced_calls, billed_calls = values
     Row.new(key: key, calls: calls, input_tokens: input_tokens.to_i, output_tokens: output_tokens.to_i,
-            cost_usd: cost_usd.to_d, billed_brl: billed_brl.to_d, cost_brl: cost_brl.to_d, unknown_cost_calls: calls - priced_calls)
+            cost_usd: cost_usd.to_d, billed_brl: billed_brl.to_d, cost_brl: cost_brl.to_d,
+            unknown_cost_calls: calls - priced_calls, unbilled_calls: priced_calls - billed_calls)
   end
 
-  # The values of a row, in the order #row reads them. COUNT(cost_usd) counts the entries of a known cost.
+  # The values of a row, in the order #row reads them. COUNT(cost_usd) counts the entries of a known cost
+  # and COUNT(billed_cost_brl) the charged ones (only entries of a known cost are charged).
   def sums
     [
       Arel.star.count,
@@ -70,7 +80,8 @@ class AutomatoAgents::Usage::Report
       table[:cost_usd].sum,
       table[:billed_cost_brl].sum,
       (table[:cost_usd] * table[:usd_brl_rate]).sum,
-      table[:cost_usd].count
+      table[:cost_usd].count,
+      table[:billed_cost_brl].count
     ]
   end
 

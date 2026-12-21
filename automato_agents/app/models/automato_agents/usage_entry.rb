@@ -32,8 +32,9 @@ class AutomatoAgents::UsageEntry < ApplicationRecord
   KINDS = %w[chat summary embedding transcription vision ocr].freeze
   COST_SOURCES = %w[reported estimated unknown].freeze
   KEY_SOURCES = %w[automato].freeze
-  # Where a call came from, derived from its run: a conversation turn, a playground turn, or the
-  # knowledge base ingestion (no run).
+  # Where a call came from, derived from the entry and its run: a playground turn, a conversation turn
+  # (also when the conversation was deleted, which deletes its runs and leaves the entry without run but
+  # with its conversation_id), or the knowledge base ingestion (no run nor conversation).
   ORIGINS = %w[conversation playground knowledge].freeze
   # BRL charged with six decimals: a call costs fractions of a cent.
   BILLED_SCALE = 6
@@ -46,13 +47,13 @@ class AutomatoAgents::UsageEntry < ApplicationRecord
   validates :cost_source, inclusion: { in: COST_SOURCES }
   validates :key_source, inclusion: { in: KEY_SOURCES }
 
-  # The origin of each entry (ORIGINS) as a SQL expression over the joined run, for grouping:
-  # left_joins(:run).group(origin_expression).
+  # The origin of each entry (ORIGINS) as a SQL expression over the entry and its joined run, for
+  # grouping: left_joins(:run).group(origin_expression).
   def self.origin_expression
     runs = AutomatoAgents::Run.arel_table
     Arel::Nodes::Case.new
                      .when(runs[:playground_session_id].not_eq(nil)).then('playground')
-                     .when(runs[:conversation_id].not_eq(nil)).then('conversation')
+                     .when(arel_table[:conversation_id].not_eq(nil).or(runs[:conversation_id].not_eq(nil))).then('conversation')
                      .else('knowledge')
   end
 

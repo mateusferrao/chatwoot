@@ -389,6 +389,8 @@ pt_BR:
         margin_brl: 'Margem estimada (R$)'
         unknown_cost_calls: 'Chamadas sem custo conhecido'
         unknown_cost_hint: 'fora da cobrança e do orçamento'
+        unbilled_calls: 'Lançamentos com custo e sem valor cobrado'
+        unbilled_hint: 'gravados por uma versão antiga durante um deploy: fora da cobrança e do orçamento. O AutomatoAgents::Usage::BillingBackfill os cobra e é idempotente (só mexe nesses lançamentos).'
         by_kind: 'Por tipo'
         by_origin: 'Por origem'
         by_account: 'Por conta'

@@ -5,6 +5,10 @@ class SuperAdmin::AutomatoAgents::RunsController < SuperAdmin::AutomatoAgents::A
   InvalidFilterError = Class.new(StandardError)
   ORIGINS = %w[conversations playground].freeze
 
+  FILTERS = %i[account_id team_id conversation_id status origin from to].freeze
+
+  # index is Administrate's; the run page takes none of these, so checking them there changes nothing
+  before_action -> { require_scalar_params(*FILTERS) }
   rescue_from InvalidFilterError, Date::Error, with: :invalid_filter
   helper FrontendUrlsHelper
   helper_method :filter_accounts

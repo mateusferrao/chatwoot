@@ -127,18 +127,54 @@ RSpec.describe 'Super Admin automato agents usage reports', type: :request do
       expect(response.body).to include('No AI calls in this period.')
     end
 
-    it 'rejects a malformed day, a period that ends before it starts and an account without the agents layer' do
+    it 'rejects a malformed day, a period that ends before it starts, an account that does not exist and a filter that is not a single value' do
       report(from: '20/11/2026')
       expect(response).to have_http_status(:unprocessable_entity)
 
       report(from: '2026-11-20', to: '2026-11-19')
       expect(response).to have_http_status(:unprocessable_entity)
 
-      report(account_id: create(:account).id)
+      report(account_id: Account.maximum(:id).to_i + 1)
       expect(response).to have_http_status(:unprocessable_entity)
 
-      report(account_id: 'abc')
+      %w[abc 12abc].each do |account_id|
+        report(account_id: account_id)
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+
+      get '/super_admin/automato_agents/usage_reports?from[]=2026-11-01'
       expect(response).to have_http_status(:unprocessable_entity)
+
+      get "/super_admin/automato_agents/usage_reports?account_id[x]=#{account.id}"
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it 'lists and filters an account with entries but without the agents layer, whose link in the breakdown works' do
+      unconfigured = create(:account, name: 'Sem Configuração')
+      entry(2, owner: unconfigured)
+
+      report
+      expect(response.body).to include(%(<option value="#{unconfigured.id}">Sem Configuração</option>),
+                                       "/super_admin/automato_agents/usage_reports?account_id=#{unconfigured.id}&amp;from=2026-11-01")
+
+      report(account_id: unconfigured.id, from: '2026-11-01', to: '2026-11-30')
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include('Sem Configuração, 2026-11-01 to 2026-11-30')
+      expect(totals_text).to include('Calls 1', 'US$ 2.000000')
+
+      report(from: '2026-12-01', to: '2026-12-31')
+      expect(response.body).not_to include('Sem Configuração')
+    end
+
+    it 'highlights the entries of a known cost left without a charge' do
+      entry(1)
+      report
+      expect(totals_text).to include('Calls with a cost and no charge 0')
+      expect(totals_text).not_to include('BillingBackfill')
+
+      create(:automato_agents_usage_entry, account: account, cost_usd: 2, created_at: sao_paulo('2026-11-10 10:00'))
+      report
+      expect(totals_text).to include('Calls with a cost and no charge 1 recorded by an older version', 'AutomatoAgents::Usage::BillingBackfill')
     end
 
     it 'is in the navigation' do

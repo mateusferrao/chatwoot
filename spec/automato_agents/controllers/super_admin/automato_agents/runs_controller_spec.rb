@@ -116,6 +116,17 @@ RSpec.describe 'Super Admin automato agents runs', type: :request do
       expect(response).to have_http_status(:unprocessable_entity)
     end
 
+    it 'rejects a filter that is not a single value' do
+      get '/super_admin/automato_agents/runs?from[]=2026-12-20'
+      expect(response).to have_http_status(:unprocessable_entity)
+
+      get '/super_admin/automato_agents/runs?status[]=failed'
+      expect(response).to have_http_status(:unprocessable_entity)
+
+      get '/super_admin/automato_agents/runs?account_id[x]=1'
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
     it 'shows a run with its steps in order, what each one received and returned, and the error' do
       run = create_run(status: 'failed', started_at: Time.utc(2026, 12, 21, 12, 0, 0), finished_at: Time.utc(2026, 12, 21, 12, 0, 2),
                        cost_usd: 0.000321, error_class: 'RubyLLM::RateLimitError', error_message: 'Too many requests')

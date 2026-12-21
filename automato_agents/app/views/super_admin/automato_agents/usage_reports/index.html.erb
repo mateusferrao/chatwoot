@@ -8,11 +8,11 @@
   ]
   unless account
     period = { from: report.days.first.iso8601, to: report.days.last.iso8601 }
-    accounts = report.by_account.map do |row|
+    account_rows = report.by_account.map do |row|
       account_id, name = row.key
       [link_to(name, super_admin_automato_agents_usage_reports_path(account_id: account_id, **period)), row]
     end
-    groups << [:by_account, t("#{scope}.account"), accounts]
+    groups << [:by_account, t("#{scope}.account"), account_rows]
   end
 %>
 <% content_for(:title) { display_resource_name("automato_agents/usage_reports") } %>
@@ -25,7 +25,7 @@
 <%= form_tag super_admin_automato_agents_usage_reports_path, method: :get, class: "mb-4 flex flex-wrap items-center gap-x-3 gap-y-2" do %>
   <div class="min-w-40">
     <%= select_tag :account_id,
-                   options_from_collection_for_select(filter_accounts, :id, :name, account&.id),
+                   options_from_collection_for_select(accounts, :id, :name, account&.id),
                    include_blank: t("#{scope}.all_accounts"),
                    class: ui(:select), aria: { label: t("#{scope}.account") } %>
   </div>
@@ -63,6 +63,14 @@
         <% if totals.unknown_cost_calls.positive? %>
           <%= render "badge", label: number_with_delimiter(totals.unknown_cost_calls), tone: :warning %>
           <span class="text-label-small text-n-slate-11"><%= t("#{scope}.unknown_cost_hint") %></span>
+        <% else %>
+          <span class="tabular-nums">0</span>
+        <% end %>
+      <% end %>
+      <%= render "attribute", label: t("#{scope}.unbilled_calls") do %>
+        <% if totals.unbilled_calls.positive? %>
+          <%= render "badge", label: number_with_delimiter(totals.unbilled_calls), tone: :danger %>
+          <span class="text-label-small text-n-slate-11"><%= t("#{scope}.unbilled_hint") %></span>
         <% else %>
           <span class="tabular-nums">0</span>
         <% end %>

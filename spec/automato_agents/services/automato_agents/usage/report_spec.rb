@@ -50,11 +50,21 @@ RSpec.describe AutomatoAgents::Usage::Report do
       expect(described_class.new(days: Date.new(2026, 11, 30)..Date.new(2026, 11, 30)).totals.cost_usd).to eq(2)
     end
 
+    it 'counts the entries of a known cost left without a charge (recorded by older code during a deploy)' do
+      entry(1)
+      create(:automato_agents_usage_entry, account: account, cost_usd: 2, created_at: sao_paulo('2026-11-10 10:00'))
+      entry(nil)
+
+      totals = described_class.new(days: november, account_id: account.id).totals
+
+      expect(totals).to have_attributes(calls: 3, cost_usd: 3, billed_brl: 6, unknown_cost_calls: 1, unbilled_calls: 1)
+    end
+
     it 'is all zeros without entries' do
       totals = described_class.new(days: november).totals
 
       expect(totals).to have_attributes(calls: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, billed_brl: 0, margin_brl: 0,
-                                        unknown_cost_calls: 0)
+                                        unknown_cost_calls: 0, unbilled_calls: 0)
     end
   end
 
@@ -78,6 +88,18 @@ RSpec.describe AutomatoAgents::Usage::Report do
 
     expect(rows.map { |row| [row.key, row.calls, row.cost_usd, row.billed_brl, row.margin_brl] })
       .to eq([['conversation', 1, 1, 6, 1], ['knowledge', 1, 4, 24, 4], ['playground', 1, 2, 0, -10]])
+  end
+
+  it 'keeps the calls of a deleted conversation under conversations' do
+    conversation = create(:conversation, account: account)
+    run = AutomatoAgents::Run.create!(account: account, team: team, conversation: conversation, status: 'succeeded')
+    entry(1, run: run, conversation_id: conversation.id)
+    entry(4)
+
+    conversation.destroy!
+
+    rows = described_class.new(days: november, account_id: account.id).by_origin
+    expect(rows.map { |row| [row.key, row.cost_usd] }).to eq([['conversation', 1], ['knowledge', 4]])
   end
 
   it 'breaks the period down by account, by name' do
