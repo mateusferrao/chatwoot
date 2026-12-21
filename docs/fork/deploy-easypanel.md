@@ -12,6 +12,7 @@ O plano do Easypanel permite só 3 projetos, então o Chatwoot roda **dentro do 
 | `chatwoot-redis` | `sites_chatwoot-redis` | `redis:7-alpine` (com senha) | 6379 | **nenhuma** |
 | `chatwoot-rails` | `sites_chatwoot-rails` | `ghcr.io/mateusferrao/chatwoot:<tag>` | 3000 | `crm.automato.pro` (HTTPS) |
 | `chatwoot-sidekiq` | — | mesma imagem e tag do rails | — | nenhuma |
+| `chatwoot-agents` | — | mesma imagem e tag do rails | — | nenhuma |
 
 ```
 Cliente (WhatsApp) ─► Meta ─► https://crm.automato.pro/webhooks/whatsapp/<numero>
@@ -58,6 +59,18 @@ Externos (pendentes):
 - **Environment:** **idêntico** ao do rails. Ao mudar uma variável, mude nos dois.
 - **Deploy → Command:** `bundle exec sidekiq -C config/sidekiq.yml`
 - **Mounts:** *bind* `/var/lib/docker/volumes/sites_chatwoot-rails_storage/_data` → `/app/storage`. É a **mesma pasta** do rails: as mídias do WhatsApp são baixadas pelo sidekiq e servidas pelo rails.
+
+### `chatwoot-agents`
+- **Função:** processa só a fila dos agentes de IA (`automato_agents`): os turnos, o playground e, numa cápsula de 1 thread, a ingestão da base de conhecimento (`automato_agents_knowledge`). O Sidekiq principal nunca pega essas filas.
+- **Source:** mesma imagem e tag do rails.
+- **Environment:** o mesmo do sidekiq, mais:
+  - `MALLOC_ARENA_MAX=2`;
+  - `SIDEKIQ_CONCURRENCY=5`: dimensiona o pool do banco para as 3 threads, a cápsula e a margem;
+  - `AUTOMATO_AGENTS_OPENROUTER_API_KEY`, que também vai no rails e no sidekiq.
+- **Deploy → Command:** `bundle exec sidekiq -q automato_agents -c 3 -t 8`
+- **Mounts:** o mesmo *bind* do sidekiq (`/app/storage`), porque os anexos e os arquivos da base são lidos dali.
+- **Parar e voltar:** *Stop* desabilita o serviço, e só *Start* o religa (ver *Atualizações*). Com ele parado, os turnos esperam no Redis, e o `ReconcileJob` (no sidekiq) passa para humanos as conversas sem resposta há mais de 5 min.
+- **Go-live de contas:** [`agentes/go-live.md`](agentes/go-live.md).
 
 ### Marca (logos)
 Na edição CE **não existe tela** para nome e logos (o formulário "custom branding" do Super Admin é Enterprise). A task do fork lê:
