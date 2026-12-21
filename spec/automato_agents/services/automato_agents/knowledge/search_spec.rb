@@ -36,16 +36,22 @@ RSpec.describe AutomatoAgents::Knowledge::Search do
                                            embedding: embedding, embedding_model: embedding_model)
   end
 
-  def stub_embeddings(status: 200)
-    stub_request(:post, embeddings_url).to_return(
-      status: status, headers: { 'Content-Type' => 'application/json' },
-      body: if status == 200
-              { object: 'list', model: model, data: [{ object: 'embedding', index: 0, embedding: query_vector }],
-                usage: { prompt_tokens: 9, total_tokens: 9, cost: 0.00000018 } }.to_json
-            else
-              { error: { message: 'upstream down' } }.to_json
-            end
-    )
+  # Answers each input with its vector in query_vectors (query_vector when not listed).
+  def stub_embeddings(status: 200, query_vectors: {})
+    stub_request(:post, embeddings_url).to_return do |request|
+      inputs = JSON.parse(request.body)['input']
+      data = inputs.each_with_index.map do |input, index|
+        { object: 'embedding', index: index, embedding: query_vectors.fetch(input, query_vector) }
+      end
+      {
+        status: status, headers: { 'Content-Type' => 'application/json' },
+        body: if status == 200
+                { object: 'list', model: model, data: data, usage: { prompt_tokens: 9, total_tokens: 9, cost: 0.00000018 } }.to_json
+              else
+                { error: { message: 'upstream down' } }.to_json
+              end
+      }
+    end
   end
 
   def find(text, previous_text: nil)
@@ -153,13 +159,27 @@ RSpec.describe AutomatoAgents::Knowledge::Search do
   end
 
   describe 'the query' do
-    it 'prefixes the previous customer message to a short one, for context' do
+    it 'searches a short message alone and after the previous customer message, for context' do
       chunk('Plano anual: R$ 1.200.')
 
       find('e quanto custa?', previous_text: 'Quero saber do plano anual')
 
-      expect(embedding_inputs).to eq([['Quero saber do plano anual e quanto custa?']])
-      expect(search_step.input['query']).to eq('Quero saber do plano anual e quanto custa?')
+      expect(embedding_inputs).to eq([['e quanto custa?', 'Quero saber do plano anual e quanto custa?']])
+      expect(search_step.input).to include('query' => 'e quanto custa?', 'context_query' => 'Quero saber do plano anual e quanto custa?')
+    end
+
+    it 'keeps a short follow-up on a new subject from being pulled back to the previous one' do
+      stub_embeddings(query_vectors: {
+                        'e quais categorias a triagem usa?' => vector(1.0, 0.0),
+                        'A IA pode prometer reembolso? e quais categorias a triagem usa?' => vector(0.0, 1.0)
+                      })
+      setting.update!(knowledge_top_k: 1)
+      categories = chunk('Categorias: acesso, financeiro, cancelamento.', embedding: vector(1.0, 0.0))
+      chunk('A IA não promete reembolso.', embedding: vector(0.0, 1.0))
+
+      found = find('e quais categorias a triagem usa?', previous_text: 'A IA pode prometer reembolso?')
+
+      expect(found).to eq([categories])
     end
 
     it 'leaves a longer message alone and caps the query, keeping the end of the previous message' do
@@ -171,7 +191,8 @@ RSpec.describe AutomatoAgents::Knowledge::Search do
       find("#{'texto colado ' * 300}Qual o prazo do reembolso?")
 
       expect(embedding_inputs).to eq(
-        [[question], ["#{'a' * 1_974} plano anual quanto custa?"], ["#{('texto colado ' * 300).last(1_974)}Qual o prazo do reembolso?"]]
+        [[question], ['quanto custa?', "#{'a' * 1_974} plano anual quanto custa?"],
+         ["#{('texto colado ' * 300).last(1_974)}Qual o prazo do reembolso?"]]
       )
     end
 
