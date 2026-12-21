@@ -53,8 +53,10 @@ Testes e lint do upstream continuam ativos: `run_foss_spec.yml` roda a suíte da
 | [`docs/fork/deploy-easypanel.md`](docs/fork/deploy-easypanel.md) | Deploy em produção no Easypanel: serviços, healthcheck, pendências (SMTP, S3, backups) |
 | [`docs/fork/atualizar-upstream.md`](docs/fork/atualizar-upstream.md) | Como trazer novas versões do Chatwoot |
 | [`docs/fork/independencia-upstream.md`](docs/fork/independencia-upstream.md) | Espelho do upstream, atualização a partir dele e o que fazer se o upstream sumir |
-| [`docs/fork/agentes/design.md`](docs/fork/agentes/design.md) | Design da equipe de agentes de IA (planejado) |
+| [`docs/fork/agentes/design.md`](docs/fork/agentes/design.md) | Design da equipe de agentes de IA |
 | [`docs/fork/agentes/plano-fase-0.md`](docs/fork/agentes/plano-fase-0.md) | Plano de implementação da Fase 0 (fundação) dos agentes |
+| [`docs/fork/agentes/plano-fase-1.md`](docs/fork/agentes/plano-fase-1.md) | Plano da Fase 1 (agente que atende bem) |
+| [`docs/fork/agentes/go-live.md`](docs/fork/agentes/go-live.md) | Roteiro para ligar o agente de IA numa conta (configuração, playground, ligar, primeiros dias, rollback) |
 | [`docs/fork/canais-futuros.md`](docs/fork/canais-futuros.md) | Instagram/Facebook, e-mail e widget (planejados, não ativos) |
 
 ## Comandos úteis
