@@ -206,7 +206,7 @@ gem 'ai-agents', '~> 0.14.0'
 
 gem 'ruby_llm', '~> 2.1.1'
 # Fork Automato: reads DOCX/XLSX sent to the AI agents (automato_agents/)
-gem 'rubyzip', '~> 3.7', require: 'zip'
+gem 'rubyzip', '~> 3.9', require: 'zip'
 
 gem 'cld3', '~> 3.7'
 
