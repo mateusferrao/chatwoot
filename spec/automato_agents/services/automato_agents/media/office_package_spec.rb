@@ -52,6 +52,17 @@ RSpec.describe AutomatoAgents::Media::OfficePackage do
     expect { names(package, 'bad.xml') }.to raise_error(Nokogiri::XML::SyntaxError)
   end
 
+  it 'refuses a part that inflates past the size its headers declare' do
+    bytes = zip('a.xml' => "<a>#{'x' * 1_000}</a>")
+    declared_size = [10].pack('V')
+    # uncompressed size: offset 22 of the local header, 24 of the central directory header
+    bytes[bytes.index("PK\x03\x04".b) + 22, 4] = declared_size
+    bytes[bytes.index("PK\x01\x02".b) + 24, 4] = declared_size
+    package = described_class.new(bytes)
+
+    expect { names(package, 'a.xml') }.to raise_error(Zip::EntrySizeError)
+  end
+
   it 'raises on a file that is not a zip' do
     expect { described_class.new('not a zip at all') }.to raise_error(Zip::Error)
   end

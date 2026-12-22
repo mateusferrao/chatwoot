@@ -50,6 +50,8 @@ class AutomatoAgents::Media::OfficePackage
   def read_nodes(stream, &)
     Nokogiri::XML::Reader.from_io(stream, nil, nil, PARSE_OPTIONS).each(&)
   rescue Nokogiri::XML::SyntaxError
+    # the zip entry is damaged, or inflates past its declared size
+    raise stream.error if stream.error
     # the cut part ends in the middle of the XML
     raise unless stream.exhausted?
   end
