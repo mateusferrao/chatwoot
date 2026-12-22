@@ -48,10 +48,16 @@ As primeiras fatias são as que esse caso precisa: ferramentas no turno, ações
 - **Spike, já feito em 22/12/2026** (chamada real, ferramenta de etiqueta e resposta em JSON):
   - `google/gemini-3.1-flash-lite`, o modelo padrão: chama a ferramenta com o argumento certo e devolve o JSON (4/4);
   - `google/gemini-2.5-flash-lite`, o modelo econômico padrão: **recusa ferramentas junto com o formato JSON** ("use a Gemini 3 model").
-- **Decidir na fatia, com medição:**
-  - **opção A:** a passagem vira uma **ferramenta** (`passar_para_humano`, com a regra). A resposta volta a ser texto, e qualquer modelo com ferramentas serve;
-  - **opção B:** manter o JSON e exigir modelos que aceitem as duas coisas (Gemini 3) nas equipes com ferramentas.
-  - A decisão sai de um A/B com o conjunto de mensagens da 1.7: a passagem pela ferramenta precisa ser tão confiável quanto pelo JSON.
+- **Decidido em 22/12/2026, por A/B** com o prompt real da Ana: 10 mensagens (pedido de humano, "não sei", tema sensível e conversa normal), 2 vezes cada.
+
+  | Passagem | Modelo | Acertos |
+  |---|---|---|
+  | JSON (como hoje) | 3.1-flash-lite | 18/20 |
+  | Ferramenta `passar_para_pessoa` | 3.1-flash-lite | 18/20 (os mesmos 2 erros) |
+  | Ferramenta `passar_para_pessoa` | 2.5-flash-lite | 8/20: não chama a ferramenta e dá erros 503 |
+
+  - A passagem **continua no JSON**: a troca não melhora nada no Gemini 3, e o 2.5 é ruim com ferramentas de qualquer jeito.
+  - Uma conta cujas equipes usam ações precisa de um modelo econômico que aceite ferramentas junto com o JSON (Gemini 3). Com outro, o turno falha e cai no caminho de falha: mensagem padrão e passagem.
 - `Agents::Execution` com `max_turns` > 1 e um limite configurável de chamadas de ferramenta por turno; cada chamada vira um step `tool_call`.
 - Um registro de ferramentas do módulo: cada ferramenta declara nome, descrição, parâmetros e se tem efeito colateral. A versão do agente liga ou desliga cada uma.
 - O playground mostra as chamadas de ferramenta no turno.
