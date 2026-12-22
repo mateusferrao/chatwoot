@@ -58,8 +58,9 @@ class AutomatoAgents::TurnContext
     @conversation_state ||= AutomatoAgents::ConversationState.for(@run.conversation)
   end
 
-  # The greeting guide only applies before the team bot first answers the conversation.
+  # The greeting guide only applies before the team bot first answers the conversation (its
+  # private notes are not answers).
   def first_reply?
-    !@run.conversation.messages.outgoing.exists?(sender_type: 'AgentBot', sender_id: @run.team.agent_bot_id)
+    !@run.conversation.messages.outgoing.exists?(private: false, sender_type: 'AgentBot', sender_id: @run.team.agent_bot_id)
   end
 end

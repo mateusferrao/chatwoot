@@ -1,4 +1,5 @@
-# Sends messages to the customer as the team AgentBot. The params go through
+# Sends messages to the customer as the team AgentBot, and writes its private notes (which only
+# the team sees: Chatwoot never sends a private message to the channel). The params go through
 # ActionController::Parameters because Messages::MessageBuilder only keeps the input_select
 # items from it (with a plain Hash the items store accessor is overwritten with nil).
 class AutomatoAgents::Chatwoot::Replier
@@ -13,6 +14,10 @@ class AutomatoAgents::Chatwoot::Replier
       conversation, agent_bot,
       content: content, content_type: 'input_select', content_attributes: { items: options }
     )
+  end
+
+  def self.write_private_note(conversation:, agent_bot:, content:)
+    create_message(conversation, agent_bot, content: content, private: true)
   end
 
   def self.create_message(conversation, agent_bot, **params)

@@ -261,10 +261,100 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
         expect(body).not_to include('de-outra-conta')
       end
 
-      it 'asks to open the form from the team page to choose labels' do
+      it 'asks to open the form from the team page to choose labels and attributes' do
         get '/super_admin/automato_agents/agent_versions/new'
 
-        expect(response.body).to include('Open this form from the team page (Configure agent) to pick the labels of its account.')
+        expect(response.body).to include('Open this form from the team page (Configure agent) to pick the labels and attributes of its account.')
+      end
+
+      describe 'the actions of 2.2' do
+        before do
+          create(:custom_attribute_definition, account: account, attribute_key: 'motivo', attribute_display_name: 'Motivo',
+                                               attribute_display_type: :list, attribute_model: :conversation_attribute)
+          create(:custom_attribute_definition, account: account, attribute_key: 'email_compra', attribute_display_name: 'E-mail da compra',
+                                               attribute_display_type: :text, attribute_model: :contact_attribute)
+          create(:custom_attribute_definition, attribute_key: 'de_outra_conta', attribute_model: :conversation_attribute)
+        end
+
+        let(:posted_actions) do
+          {
+            private_note: { enabled: '1' },
+            set_attribute: { enabled: '1', conversation_attributes: ['', 'motivo'], contact_attributes: ['', 'email_compra'] },
+            update_contact: { enabled: '1', fields: ['', 'email'] },
+            set_priority: { enabled: '1', priorities: ['', 'urgent', 'high'] }
+          }
+        end
+
+        it 'creates a version with the actions and their checked lists' do
+          create_version(team_id: team.id, display_name: 'Clara', tools: posted_actions)
+
+          version = AutomatoAgents::AgentVersion.sole
+          expect(response).to redirect_to("/super_admin/automato_agents/agent_versions/#{version.id}")
+          expect(version.tools).to eq(
+            'private_note' => { 'enabled' => true },
+            'set_attribute' => { 'enabled' => true, 'conversation_attributes' => ['motivo'], 'contact_attributes' => ['email_compra'] },
+            'update_contact' => { 'enabled' => true, 'fields' => ['email'] },
+            'set_priority' => { 'enabled' => true, 'priorities' => %w[urgent high] }
+          )
+        end
+
+        it 'shows the actions of a version' do
+          create_version(team_id: team.id, display_name: 'Clara', tools: posted_actions)
+
+          get "/super_admin/automato_agents/agent_versions/#{AutomatoAgents::AgentVersion.sole.id}"
+
+          body = CGI.unescapeHTML(response.body)
+          expect(body).to include('Write private note:', 'Conversation attributes: motivo', 'Contact attributes: email_compra',
+                                  'Fields: Email', 'Priorities: Urgent, High')
+          expect(body).to match(%r{Apply label:</span>\s*<span class="text-n-slate-11">Off})
+        end
+
+        it 'offers the attributes of the team account by model, the contact fields and the priorities' do
+          get "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}"
+
+          body = CGI.unescapeHTML(response.body)
+          expect(body).to include('Motivo (motivo, list)', 'E-mail da compra (email_compra, text)')
+          expect(body).not_to include('de_outra_conta')
+          checkbox = lambda do |tool, list, index, value|
+            name = "automato_agents_agent_version[tools][#{tool}][#{list}][]"
+            %(name="#{name}" id="automato_agents_agent_version_tools_#{tool}_#{list}_#{index}" value="#{value}")
+          end
+          expect(body).to include(
+            checkbox.call('set_attribute', 'conversation_attributes', 0, 'motivo'),
+            checkbox.call('set_attribute', 'contact_attributes', 0, 'email_compra'),
+            checkbox.call('update_contact', 'fields', 1, 'name'),
+            checkbox.call('set_priority', 'priorities', 0, 'urgent')
+          )
+          expect(body).not_to include('phone_number"')
+        end
+
+        it 'shows attributes of the wrong model or another account, and values out of their sets, on the form with 422' do
+          create_version(team_id: team.id, display_name: 'Clara', tools: {
+                           set_attribute: { enabled: '1', conversation_attributes: %w[email_compra de_outra_conta], contact_attributes: [''] },
+                           update_contact: { enabled: '1', fields: ['phone_number'] },
+                           set_priority: { enabled: '1', priorities: [''] }
+                         })
+
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(CGI.unescapeHTML(response.body)).to include(
+            'Actions have conversation attributes that are not of the account of the version: email_compra, de_outra_conta',
+            'Actions have contact fields the agent cannot update: phone_number',
+            'Actions need at least one priority in "Set priority" while it is on'
+          )
+          expect(AutomatoAgents::AgentVersion.count).to eq(0)
+        end
+
+        it 'shows actions posted out of shape on the form with 422' do
+          malformed = [
+            { private_note: [{ enabled: '1' }] }, { set_priority: [{ enabled: '1' }] }, { update_contact: { enabled: '1', fields: 'email' } }
+          ]
+          malformed.each do |tools|
+            create_version(team_id: team.id, display_name: 'Clara', tools: tools)
+
+            expect(response).to have_http_status(:unprocessable_entity), "expected #{tools.inspect} to be refused"
+          end
+          expect(AutomatoAgents::AgentVersion.count).to eq(0)
+        end
       end
 
       it 'restores the actions of a version' do

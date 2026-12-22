@@ -1737,5 +1737,83 @@ RSpec.describe AutomatoAgents::Turn do
       expect(run.steps.second.output).to eq('error' => 'ActiveRecord::ActiveRecordError', 'message' => 'labels write failed')
       expect(bot_replies.map(&:content)).to eq([fallback_message])
     end
+
+    describe 'the actions of 2.2' do
+      let(:note) { "E-mail: ana@exemplo.com\nMotivo: reembolso\nResumo: quer o reembolso da compra." }
+
+      # A response of the model that calls the given tool with the given arguments.
+      def call_response(name, arguments)
+        body = response_body.deep_merge(
+          choices: [{
+            index: 0, finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant', content: nil,
+              tool_calls: [{ id: "call_#{SecureRandom.hex(4)}", type: 'function', function: { name: name, arguments: arguments.to_json } }]
+            }
+          }]
+        )
+        { status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      end
+
+      before do
+        create(:automato_agents_agent_version, team: team, tools: {
+                 'private_note' => { 'enabled' => true },
+                 'set_priority' => { 'enabled' => true, 'priorities' => %w[high urgent] }
+               })
+      end
+
+      def answer_with_note_and_priority
+        stub_request(:post, completions_url).to_return(
+          call_response('escrever_nota_interna', nota: note), call_response('definir_prioridade', prioridade: 'urgent'), json_response
+        )
+
+        deliver('Quero o reembolso da minha compra')
+        run_scheduled_turns
+      end
+
+      it 'applies a note and a priority called in two rounds, as the team bot, and answers the customer' do
+        answer_with_note_and_priority
+        perform_enqueued_jobs(only: Conversations::ActivityMessageJob)
+
+        expect(conversation.messages.where(private: true).sole).to have_attributes(sender: agent_bot, content: note, message_type: 'outgoing')
+        expect(conversation.reload.priority).to eq('urgent')
+        expect(conversation.messages.activity.pluck(:content)).to include("#{agent_bot.name} set the priority to urgent")
+        expect(bot_replies.where(private: false).map(&:content)).to eq([agent_reply])
+        tools = JSON.parse(a_list_of_requests.first.body)['tools'].map { |tool| tool.dig('function', 'name') }
+        expect(tools).to eq(%w[escrever_nota_interna definir_prioridade])
+        expect(Current.user).to be_nil
+      end
+
+      it 'records each call of the two rounds in order and each request in the ledger' do
+        answer_with_note_and_priority
+
+        run = AutomatoAgents::Run.sole
+        expect(run).to have_attributes(status: 'succeeded')
+        expect(run.steps.map(&:kind)).to eq(%w[llm_call tool_call llm_call tool_call llm_call message_sent])
+        expect(run.steps.where(kind: 'tool_call').order(:position).map { |step| [step.name, step.output['status']] })
+          .to eq([%w[escrever_nota_interna written], %w[definir_prioridade set]])
+        expect(AutomatoAgents::UsageEntry.where(run: run).count).to eq(3)
+      end
+
+      it 'gives the agent the rule of each action' do
+        deliver('Quero o reembolso')
+        run_scheduled_turns
+
+        expect(instructions_sent_to_model(a_list_of_requests.sole)).to include(
+          AutomatoAgents::Tools::PrivateNote::INSTRUCTION, AutomatoAgents::Tools::SetPriority::INSTRUCTION
+        )
+      end
+
+      it 'still guides the greeting after a private note of the bot, which is not an answer' do
+        create(:automato_agents_agent_version, team: team, greeting: 'Oi! Aqui é a Clara.', tools: { 'private_note' => { 'enabled' => true } })
+        create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :outgoing, private: true,
+                         sender: agent_bot, content: 'Nota de uma conversa anterior')
+
+        deliver('Oi')
+        run_scheduled_turns
+
+        expect(instructions_sent_to_model(a_list_of_requests.sole)).to include('Esta é a sua primeira resposta nesta conversa.')
+      end
+    end
   end
 end

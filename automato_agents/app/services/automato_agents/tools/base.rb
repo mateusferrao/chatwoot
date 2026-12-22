@@ -38,6 +38,12 @@ class AutomatoAgents::Tools::Base < Agents::Tool
     true
   end
 
+  # The value a tool_call step is shown by in the trace (AutomatoAgents::RunStepsField), from the
+  # arguments of the model; nil shows the tool and its status only.
+  def self.trace_value(input)
+    input.to_h.values.join(', ')
+  end
+
   # ai-agents calls it with the arguments of the model, which may miss or add keys.
   def perform(_tool_context, **arguments)
     started_at = Time.current
@@ -54,6 +60,18 @@ class AutomatoAgents::Tools::Base < Agents::Tool
   # Returns a Result. Acts unless @simulated.
   def call_tool(_arguments)
     raise NotImplementedError, "#{self.class.name} must implement #call_tool"
+  end
+
+  # Chatwoot names the author of the activity messages of a conversation change (e.g. "set the
+  # priority to urgent") after Current.user, which is the bot itself when a bot changes the
+  # conversation through the API with its token (AccessTokenAuthHelper). The change is made as the
+  # team bot the same way, and Current.user is restored afterwards.
+  def as_team_bot
+    previous_user = Current.user
+    Current.user = @run.team.agent_bot
+    yield
+  ensure
+    Current.user = previous_user
   end
 
   def trace_output(result)

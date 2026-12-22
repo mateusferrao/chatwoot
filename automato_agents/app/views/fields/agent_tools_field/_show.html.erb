@@ -1,15 +1,19 @@
 <% tools = field.tools %>
+<% scope = "automato_agents.super_admin.agent_tools" %>
 <ul class="space-y-2">
   <% field.tool_names.each do |tool| %>
     <li>
       <span class="font-medium"><%= t("automato_agents.tools.#{tool}") %>:</span>
       <% if tools.enabled?(tool) %>
-        <%= t("automato_agents.super_admin.agent_tools.enabled") %>
-        <% if tool == "add_label" %>
-          · <%= t("automato_agents.super_admin.agent_tools.labels_short") %>: <%= tools.labels.join(", ") %>
+        <%= t("#{scope}.enabled") %>
+        <% field.lists_of(tool).each do |list| %>
+          <% values = field.chosen_labels(tool, list) %>
+          <% if values.any? %>
+            · <%= t("#{scope}.lists_short.#{list}") %>: <%= values.join(", ") %>
+          <% end %>
         <% end %>
       <% else %>
-        <span class="text-n-slate-11"><%= t("automato_agents.super_admin.agent_tools.tool_off") %></span>
+        <span class="text-n-slate-11"><%= t("#{scope}.tool_off") %></span>
       <% end %>
     </li>
   <% end %>

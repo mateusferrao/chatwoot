@@ -2,7 +2,13 @@
 # turn gives the agent: those on in its version with something to do (Base#available?), built for
 # the turn (AutomatoAgents::Tools::Base).
 class AutomatoAgents::Tools::Registry
-  TOOLS = { 'add_label' => AutomatoAgents::Tools::AddLabel }.freeze
+  TOOLS = {
+    'add_label' => AutomatoAgents::Tools::AddLabel,
+    'private_note' => AutomatoAgents::Tools::PrivateNote,
+    'set_attribute' => AutomatoAgents::Tools::SetAttribute,
+    'update_contact' => AutomatoAgents::Tools::UpdateContact,
+    'set_priority' => AutomatoAgents::Tools::SetPriority
+  }.freeze
 
   # version: whose tools are on, nil for a team without a version (no tools). conversation: nil in
   # the playground, where simulated is true.

@@ -139,6 +139,14 @@ en:
             tools:
               labels_blank: 'need at least one label in "Apply label" while it is on'
               labels_not_found: 'have labels that are not of the account of the version: %{labels}'
+              attributes_blank: 'need at least one attribute in "Set attribute" while it is on'
+              attributes_in_both: 'have attributes chosen both for the conversation and for the contact: %{attributes}'
+              conversation_attributes_not_found: 'have conversation attributes that are not of the account of the version: %{attributes}'
+              contact_attributes_not_found: 'have contact attributes that are not of the account of the version: %{attributes}'
+              contact_fields_blank: 'need at least one field in "Update contact" while it is on'
+              contact_fields_invalid: 'have contact fields the agent cannot update: %{values}'
+              priorities_blank: 'need at least one priority in "Set priority" while it is on'
+              priorities_invalid: 'have invalid priorities: %{values}'
         automato_agents/knowledge_source:
           attributes:
             team:
@@ -230,6 +238,27 @@ en:
         outside_hours: 'Outside working hours'
     tools:
       add_label: 'Apply label'
+      private_note: 'Write private note'
+      set_attribute: 'Set attribute'
+      update_contact: 'Update contact'
+      set_priority: 'Set priority'
+    attribute_types:
+      text: 'text'
+      number: 'number'
+      currency: 'currency'
+      percent: 'percent'
+      link: 'link'
+      date: 'date'
+      list: 'list'
+      checkbox: 'checkbox'
+    contact_fields:
+      email: 'Email'
+      name: 'Name'
+    priorities:
+      low: 'Low'
+      medium: 'Medium'
+      high: 'High'
+      urgent: 'Urgent'
     pdf_engines:
       native: 'Built-in model reader (cheapest)'
       mistral-ocr: 'Mistral OCR (US$ 2 per 1,000 pages)'
@@ -310,18 +339,46 @@ en:
         tool_off: 'Off'
         hints:
           add_label: 'The agent applies to the conversation the label of the reason for contact, among the ones checked below (only the team sees it). The model must be a Gemini 3 (see the README).'
-        labels: 'Labels the agent may apply (up to %{max})'
-        labels_short: 'Labels'
-        no_labels: 'The account has no labels. Create them in the account settings first.'
-        labels_hint: 'Open this form from the team page (Configure agent) to pick the labels of its account.'
+          private_note: 'The agent writes a private note in the conversation (only the team sees it), as the instructions ask, up to %{max} characters.'
+          set_attribute: 'The agent saves the value the customer gives for one of the custom attributes checked below, checked by the type of the attribute (only the team sees it).'
+          update_contact: 'The agent updates the checked fields of the contact. An email of another contact is never saved and contacts are never merged. The phone number is never updated.'
+          set_priority: 'The agent sets the priority of the conversation to one of the checked values, as the instructions ask.'
+        lists:
+          labels: 'Labels the agent may apply (up to %{max})'
+          conversation_attributes: 'Conversation attributes the agent may save (up to %{max})'
+          contact_attributes: 'Contact attributes the agent may save (up to %{max})'
+          fields: 'Contact fields the agent may update'
+          priorities: 'Priorities the agent may set'
+        lists_short:
+          labels: 'Labels'
+          conversation_attributes: 'Conversation attributes'
+          contact_attributes: 'Contact attributes'
+          fields: 'Fields'
+          priorities: 'Priorities'
+        empty_lists:
+          labels: 'The account has no labels. Create them in the account settings first.'
+          conversation_attributes: 'The account has no conversation attributes. Create them in the account settings first.'
+          contact_attributes: 'The account has no contact attributes. Create them in the account settings first.'
+        account_hint: 'Open this form from the team page (Configure agent) to pick the labels and attributes of its account.'
       tool_calls:
         summary: '%{tool} "%{value}": %{status}'
+        summary_without_value: '%{tool}: %{status}'
         simulated: '(simulated, nothing applied)'
         error: 'error (%{error})'
         statuses:
           applied: 'applied'
           already_present: 'already on the conversation'
           invalid: 'not in the list, nothing applied'
+          written: 'written'
+          blank: 'blank, nothing written'
+          too_long: 'too long, nothing written'
+          saved: 'saved'
+          invalid_value: 'invalid value, nothing saved'
+          rejected: 'refused by Chatwoot, nothing saved'
+          updated: 'updated'
+          unchanged: 'unchanged'
+          email_taken: 'email of another contact, nothing saved'
+          set: 'set'
       active_version:
         none: 'Default agent (no saved version)'
         version: 'Version %{number}: %{name}'

@@ -1,0 +1,55 @@
+# Writes a private note in the conversation, with the text of the model, as the team bot (the
+# author of the agent answers). Only the team sees it: Chatwoot never sends a private message to
+# the channel (Base::SendOnChannelService). A blank note or one over MAX_CHARS writes nothing, and
+# the model is told why, so it can try again within the tool rounds of the turn.
+class AutomatoAgents::Tools::PrivateNote < AutomatoAgents::Tools::Base
+  NAME = 'escrever_nota_interna'.freeze
+  ARGUMENT = 'nota'.freeze
+  MAX_CHARS = 2_000
+  DESCRIPTION = 'Escreve uma nota interna na conversa, para a equipe. O cliente não vê a nota.'.freeze
+  INSTRUCTION = "- #{NAME}: escreva uma nota interna para a equipe quando as instruções pedirem, no formato que elas derem " \
+                "(até #{MAX_CHARS} caracteres). Não diga ao cliente que escreveu uma nota.".freeze
+
+  # The note is long: the trace shows the tool and its status only.
+  def self.trace_value(_input)
+    nil
+  end
+
+  def description
+    DESCRIPTION
+  end
+
+  def parameters_schema
+    {
+      'type' => 'object',
+      'properties' => {
+        ARGUMENT => { 'type' => 'string', 'description' => "O texto da nota, com até #{MAX_CHARS} caracteres." }
+      },
+      'required' => [ARGUMENT],
+      'additionalProperties' => false
+    }
+  end
+
+  private
+
+  def call_tool(arguments)
+    text = arguments[ARGUMENT.to_sym].to_s.strip
+    return Result.new(status: 'blank', message: 'Nota vazia: nada foi escrito.') if text.empty?
+    return too_long(text) if text.length > MAX_CHARS
+
+    write(text) unless @simulated
+    Result.new(status: 'written', message: 'Nota interna escrita.', details: { chars: text.length })
+  end
+
+  def write(text)
+    AutomatoAgents::Chatwoot::Replier.write_private_note(conversation: @conversation, agent_bot: @run.team.agent_bot, content: text)
+  end
+
+  def too_long(text)
+    Result.new(
+      status: 'too_long',
+      message: "Nota longa demais (#{text.length} caracteres): nada foi escrito. Escreva de novo com até #{MAX_CHARS} caracteres.",
+      details: { chars: text.length }
+    )
+  end
+end
