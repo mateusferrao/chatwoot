@@ -47,4 +47,18 @@ RSpec.describe AutomatoAgents::Media::MessageText do
 
     expect(described_class.stored(message.reload).words).to eq("Texto longo do anexo\nQual o valor da parcela?")
   end
+
+  it 'gives what the customer said as words and what they sent as material, leaving stickers out of both' do
+    message.update!(content: 'A IA consegue informar isso?')
+    attach(:audio, meta: { 'transcribed_text' => 'Mandei os horários' })
+    message.attachments.create!(account: account, file_type: :file, meta: { 'automato_agents_text' => 'Segunda a sexta: 8h às 18h' },
+                                file: { io: StringIO.new('%PDF'), filename: 'horarios.pdf', content_type: 'application/pdf' })
+    message.attachments.create!(account: account, file_type: :image, meta: { 'automato_agents_text' => 'Um gato fazendo joinha.' },
+                                file: { io: StringIO.new('webp'), filename: 'f.webp', content_type: 'image/webp' })
+    text = described_class.stored(message.reload)
+
+    expect(text.words).to eq("Mandei os horários\nA IA consegue informar isso?")
+    expect(text.material).to eq('Segunda a sexta: 8h às 18h')
+    expect(text.search_text).to eq("Segunda a sexta: 8h às 18h\nMandei os horários\nA IA consegue informar isso?")
+  end
 end

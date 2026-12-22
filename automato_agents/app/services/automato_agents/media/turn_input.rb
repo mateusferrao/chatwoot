@@ -8,9 +8,10 @@ class AutomatoAgents::Media::TurnInput
   MAX_ATTACHMENTS_PER_TURN = 5
   MEDIA_TIME_BUDGET = 20
 
-  # text: what the agent reads. words: the customer's own words in it (MessageText#words), which
-  # the knowledge base is searched with; both from the same conversions.
-  Input = Struct.new(:text, :words)
+  # text: what the agent reads. words and material: what the customer said and the text of what they
+  # sent (MessageText#words and #material), which the knowledge base is searched with; all from the
+  # same conversions.
+  Input = Struct.new(:text, :words, :material)
 
   def initialize(run:, setting:)
     @run = run
@@ -21,9 +22,9 @@ class AutomatoAgents::Media::TurnInput
   # still show in it as notes, so the agent knows the customer sent them.
   def read(messages)
     texts = message_texts(messages)
-    return Input.new('', '') unless texts.any?(&:readable?)
+    return Input.new('', '', '') unless texts.any?(&:readable?)
 
-    Input.new(texts.map(&:to_s).compact_blank.join("\n"), texts.map(&:words).compact_blank.join("\n"))
+    Input.new(*[:to_s, :words, :material].map { |part| texts.map(&part).compact_blank.join("\n") })
   end
 
   private

@@ -22,14 +22,14 @@ class AutomatoAgents::Playground::History
     end
   end
 
-  # The customer's own words (Media::MessageText#words) of the latest customer message that has
+  # The search text (Media::MessageText#search_text) of the latest customer message that has
   # any, nil without one: the context a short question is searched with.
   def last_customer_words
     recent_messages.reverse_each do |message|
       next unless message.customer?
 
-      words = AutomatoAgents::Media::MessageText.stored(message).words
-      return words if words.present?
+      text = AutomatoAgents::Media::MessageText.stored(message).search_text
+      return text if text.present?
     end
     nil
   end

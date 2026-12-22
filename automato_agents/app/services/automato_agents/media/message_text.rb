@@ -1,7 +1,7 @@
 # The text of a customer message as the agent reads it: its content, then each attachment as a
 # label followed by its converted text in a delimited data block, or a note when the attachment
-# has no text (not supported, too large, failed or beyond the turn limits). #words gives only the
-# customer's own words, for the knowledge base search.
+# has no text (not supported, too large, failed or beyond the turn limits). For the knowledge base
+# search, #words gives what the customer said and #material the text of what they sent.
 class AutomatoAgents::Media::MessageText
   TAG = 'conteudo_do_anexo'.freeze
   # The text comes from the customer's file: its angle brackets are swapped for look-alikes, so
@@ -9,6 +9,8 @@ class AutomatoAgents::Media::MessageText
   NEUTRAL_BRACKETS = ['<>', '‹›'].freeze
 
   TRUNCATED_NOTE = '[… o restante foi omitido]'.freeze
+  # The attachment kinds whose text is something the customer sent, not said (see #material).
+  MATERIAL_KINDS = [:image, :pdf, :docx, :xlsx, :text, :location].freeze
 
   # With the texts already kept in the attachments' meta (history and summary: never converts).
   # max_attachment_chars: keeps only the beginning of each attachment text (nil: whole).
@@ -33,20 +35,33 @@ class AutomatoAgents::Media::MessageText
     [@message.content.presence, *attachments.map { |attachment| attachment_part(attachment) }].compact.join("\n")
   end
 
-  # The text of each attachment and then the content, without labels, data tags or notes. The
-  # content (an attachment caption, often the question) goes last, so it survives when the search
-  # keeps only the end of a long query. A sticker is left out: it is a reaction, and its text
-  # describes a picture, not what the customer asks.
+  # What the customer said, without labels, data tags or notes: the transcription of each audio and
+  # then the content (an attachment caption, often the question), which goes last so it survives
+  # when the search keeps only the end of a long query.
   def words
-    texts = attachments.reject { |attachment| AutomatoAgents::Media::Kind.of(attachment) == :sticker }
-                       .map { |attachment| @attachment_texts[attachment.id] }
-    [*texts, @message.content].compact_blank.join("\n")
+    [*attachment_texts(:audio), @message.content].compact_blank.join("\n")
+  end
+
+  # The text of what the customer sent rather than said: documents, images and locations. A sticker
+  # is left out: it is a reaction, and its text describes a picture, not what the customer asks.
+  def material
+    attachment_texts(*MATERIAL_KINDS).compact_blank.join("\n")
+  end
+
+  # All the message gives the search, material first: the context of a short follow-up.
+  def search_text
+    [material, words].compact_blank.join("\n")
   end
 
   private
 
   def attachments
     @message.attachments.sort_by(&:id)
+  end
+
+  def attachment_texts(*kinds)
+    attachments.select { |attachment| kinds.include?(AutomatoAgents::Media::Kind.of(attachment)) }
+               .map { |attachment| @attachment_texts[attachment.id] }
   end
 
   def attachment_part(attachment)

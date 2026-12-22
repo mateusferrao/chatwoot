@@ -14,11 +14,11 @@ class AutomatoAgents::TurnContext
     @messages = messages
   end
 
-  # search_text: the customer's own words in the messages it answers (Media::TurnInput::Input#words),
-  # which the knowledge base is searched with.
-  def agent(search_text:, use_cheaper_model:)
+  # input: the Media::TurnInput::Input of the messages it answers, whose words and material the
+  # knowledge base is searched with.
+  def agent(input:, use_cheaper_model:)
     knowledge = AutomatoAgents::Knowledge::Search.new(run: @run, setting: @setting)
-                                                 .chunks_for(search_text, previous_text: history.last_customer_words)
+                                                 .chunks_for(input.words, material: input.material, previous_text: history.last_customer_words)
     summary = AutomatoAgents::Conversations::Summarizer.new(run: @run, llm_context: @llm_context, model: @setting.cheaper_model)
                                                        .summarize(conversation_state, history)
     builder.build(use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary, knowledge: knowledge)

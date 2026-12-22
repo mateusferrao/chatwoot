@@ -74,7 +74,7 @@ class AutomatoAgents::Playground::Turn
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     history = AutomatoAgents::Playground::History.new(@session, answering: messages, limit: @setting.history_messages_limit - messages.size)
     knowledge = AutomatoAgents::Knowledge::Search.new(run: @run, setting: @setting)
-                                                 .chunks_for(input.words, previous_text: history.last_customer_words)
+                                                 .chunks_for(input.words, material: input.material, previous_text: history.last_customer_words)
     agent = builder.build(use_cheaper_model: false, first_reply: first_reply?, summary: nil, knowledge: knowledge)
     output = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context).output(agent, input.text, history.entries)
     deliver(AutomatoAgents::HandoffDecision.new(output, builder.handoff_rules))

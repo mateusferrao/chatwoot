@@ -125,7 +125,7 @@ class AutomatoAgents::Turn
     # resolved before any request, so a missing key raises here
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     turn_context = AutomatoAgents::TurnContext.new(run: @run, setting: @setting, llm_context: llm_context, messages: messages)
-    agent = turn_context.agent(search_text: input.words, use_cheaper_model: use_cheaper_model)
+    agent = turn_context.agent(input: input, use_cheaper_model: use_cheaper_model)
     execution = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context)
     output = execution.output(agent, input.text, turn_context.history_entries)
 
