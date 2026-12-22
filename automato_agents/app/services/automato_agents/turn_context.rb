@@ -3,8 +3,9 @@
 # instructions, and the public messages before the ones it answers as history
 # (Chatwoot::ConversationHistory), within the account history limit. Bringing the summary up to
 # date is an AI call of its own, with the account cheaper model, recorded in the run; so is the
-# embedding of the knowledge search. Its answer is delivered by the handoff rules of the same
-# version (AutomatoAgents::Handoff).
+# embedding of the knowledge search. The agent gets the tools on in the same version, acting on
+# the conversation (AutomatoAgents::Tools::Registry). Its answer is delivered by the handoff rules
+# of that version (AutomatoAgents::Handoff).
 class AutomatoAgents::TurnContext
   # messages: the unanswered customer messages the turn answers, oldest first
   def initialize(run:, setting:, llm_context:, messages:)
@@ -21,7 +22,7 @@ class AutomatoAgents::TurnContext
                                                  .chunks_for(input.words, material: input.material, previous_text: history.last_customer_words)
     summary = AutomatoAgents::Conversations::Summarizer.new(run: @run, llm_context: @llm_context, model: @setting.cheaper_model)
                                                        .summarize(conversation_state, history)
-    builder.build(use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary, knowledge: knowledge)
+    builder.build(use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary, knowledge: knowledge, tools: tools)
   end
 
   # Delivers the agent answer, by the handoff rules it chose from (Agents::Builder#handoff_rules).
@@ -38,6 +39,10 @@ class AutomatoAgents::TurnContext
 
   def builder
     @builder ||= AutomatoAgents::Agents::Builder.for(run: @run, setting: @setting)
+  end
+
+  def tools
+    AutomatoAgents::Tools::Registry.for(builder.version, run: @run, conversation: @run.conversation, simulated: false)
   end
 
   def history

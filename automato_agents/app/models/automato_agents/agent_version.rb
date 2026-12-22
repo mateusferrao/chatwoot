@@ -14,6 +14,7 @@
 #  number             :integer          not null
 #  persona            :text
 #  tone               :text
+#  tools              :jsonb            not null
 #  created_at         :datetime         not null
 #  updated_at         :datetime         not null
 #  account_id         :bigint           not null
@@ -32,7 +33,7 @@
 # stays linear.
 class AutomatoAgents::AgentVersion < ApplicationRecord
   # What a version configures; restoring copies these.
-  CONTENT_ATTRIBUTES = %w[display_name persona tone instructions greeting max_response_chars model handoff_rules].freeze
+  CONTENT_ATTRIBUTES = %w[display_name persona tone instructions greeting max_response_chars model handoff_rules tools].freeze
 
   belongs_to :account
   belongs_to :team, class_name: 'AutomatoAgents::Team', inverse_of: :agent_versions
@@ -43,12 +44,16 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
   validates :model, length: { maximum: 255 }
   # blank: no limit
   validates :max_response_chars, numericality: { only_integer: true, greater_than_or_equal_to: 50, less_than_or_equal_to: 4000 }, allow_nil: true
-  # Wrapped under its name: the core validator names each error after its JSON path, which then
-  # starts with handoff_rules (it has no name for the root of the validated hash).
+  # Wrapped under their names: the core validator names each error after its JSON path, which then
+  # starts with handoff_rules or tools (it has no name for the root of the validated hash).
   validates_with JsonSchemaValidator,
-                 schema: { 'type' => 'object', 'properties' => { 'handoff_rules' => AutomatoAgents::HandoffRules::SCHEMA } },
-                 attribute_resolver: ->(version) { version.slice(:handoff_rules) }
+                 schema: {
+                   'type' => 'object',
+                   'properties' => { 'handoff_rules' => AutomatoAgents::HandoffRules::SCHEMA, 'tools' => AutomatoAgents::AgentTools::SCHEMA }
+                 },
+                 attribute_resolver: ->(version) { version.slice(:handoff_rules, :tools) }
   validate :handoff_rules_complete, if: -> { AutomatoAgents::HandoffRules.valid_shape?(handoff_rules) }
+  validate :tools_labels_of_account, if: -> { AutomatoAgents::AgentTools.valid_shape?(tools) }
 
   before_validation :assign_account, on: :create
   before_create :assign_number
@@ -64,6 +69,10 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
 
   def handoff
     AutomatoAgents::HandoffRules.new(handoff_rules)
+  end
+
+  def agent_tools
+    AutomatoAgents::AgentTools.new(tools)
   end
 
   def restore!(author:)
@@ -106,6 +115,18 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
 
     destinations = destination['type'] == 'team' ? account.teams : team.handoff_agents
     destination['id'].present? && destinations.exists?(id: destination['id'])
+  end
+
+  # add_label applies only labels of the account, so it needs at least one when it is on. The
+  # labels are checked on or off, so no label that never applies is stored. Without a team the
+  # version has no account, and the team is already required.
+  def tools_labels_of_account
+    labels = agent_tools.labels
+    errors.add(:tools, :labels_blank) if agent_tools.enabled?('add_label') && labels.empty?
+    return if account.nil? || labels.empty?
+
+    missing = labels - account.labels.where(title: labels).pluck(:title)
+    errors.add(:tools, :labels_not_found, labels: missing.join(', ')) if missing.any?
   end
 
   def assign_account

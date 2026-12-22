@@ -77,6 +77,13 @@
                   <%= safe_join(chunks.map { |chunk| playground_chunk_label(chunk) }, "; ") %>
                 <% end %>
               </div>
+              <% tool_calls = playground_tool_calls(run) %>
+              <% if tool_calls.any? %>
+                <div>
+                  <span class="font-medium"><%= t("#{scope}.tool_calls") %>:</span>
+                  <%= safe_join(tool_calls, "; ") %>
+                </div>
+              <% end %>
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
                 <% models = playground_models(run) %>
                 <span><%= t("#{scope}.model") %>: <%= models.any? ? models.join(", ") : "—" %></span>

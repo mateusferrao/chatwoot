@@ -72,6 +72,7 @@ en:
         max_response_chars: 'Response limit (characters)'
         model: 'Model (blank: the account default)'
         handoff_rules: 'Human handoff'
+        tools: 'Actions'
         note: 'Note'
         author: 'Author'
         created_at: 'Saved at'
@@ -135,6 +136,9 @@ en:
               topics_blank: 'needs at least one topic in "%{rule}" while the rule is on'
               team_destination_not_assignable: 'must send "%{rule}" to a team of the account of the version'
               agent_destination_not_assignable: 'must send "%{rule}" to a confirmed agent of an inbox of the team, or an administrator of the account'
+            tools:
+              labels_blank: 'need at least one label in "Apply label" while it is on'
+              labels_not_found: 'have labels that are not of the account of the version: %{labels}'
         automato_agents/knowledge_source:
           attributes:
             team:
@@ -224,6 +228,8 @@ en:
         unknown_answer: 'Unknown answer'
         sensitive_topics: 'Sensitive topics'
         outside_hours: 'Outside working hours'
+    tools:
+      add_label: 'Apply label'
     pdf_engines:
       native: 'Built-in model reader (cheapest)'
       mistral-ocr: 'Mistral OCR (US$ 2 per 1,000 pages)'
@@ -299,6 +305,23 @@ en:
           unknown_answer: 'The agent does not have the information to answer.'
           sensitive_topics: 'The customer talks about one of these topics.'
           outside_hours: 'Replaces the message of any handoff while the inbox is out of its working hours (the destination stays the one of the rule). Without working hours set on the inbox, it never applies.'
+      agent_tools:
+        enabled: 'On'
+        tool_off: 'Off'
+        hints:
+          add_label: 'The agent applies to the conversation the label of the reason for contact, among the ones checked below (only the team sees it). The model must be a Gemini 3 (see the README).'
+        labels: 'Labels the agent may apply (up to %{max})'
+        labels_short: 'Labels'
+        no_labels: 'The account has no labels. Create them in the account settings first.'
+        labels_hint: 'Open this form from the team page (Configure agent) to pick the labels of its account.'
+      tool_calls:
+        summary: '%{tool} "%{value}": %{status}'
+        simulated: '(simulated, nothing applied)'
+        error: 'error (%{error})'
+        statuses:
+          applied: 'applied'
+          already_present: 'already on the conversation'
+          invalid: 'not in the list, nothing applied'
       active_version:
         none: 'Default agent (no saved version)'
         version: 'Version %{number}: %{name}'
@@ -352,6 +375,7 @@ en:
           agent: 'Agent'
         attachment_text: 'Became text:'
         chunks: 'Knowledge base chunks'
+        tool_calls: 'Actions'
         no_chunks: 'none'
         chunk: '%{title}, chunk %{position} (similarity %{similarity})'
         chunk_by_words: '%{title}, chunk %{position} (found by words only)'

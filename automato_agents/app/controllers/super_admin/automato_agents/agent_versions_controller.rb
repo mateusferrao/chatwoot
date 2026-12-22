@@ -33,12 +33,13 @@ class SuperAdmin::AutomatoAgents::AgentVersionsController < SuperAdmin::Automato
 
   private
 
-  # The handoff rules come from structured fields (AutomatoAgents::HandoffRulesField).
+  # The handoff rules and the tools come from structured fields (AutomatoAgents::HandoffRulesField,
+  # AutomatoAgents::AgentToolsField).
   def resource_params
     permitted = super.to_h
-    return permitted unless permitted.key?(:handoff_rules)
-
-    permitted.merge(handoff_rules: ::AutomatoAgents::HandoffRulesField.stored_value(permitted[:handoff_rules]))
+    permitted[:handoff_rules] = ::AutomatoAgents::HandoffRulesField.stored_value(permitted[:handoff_rules]) if permitted.key?(:handoff_rules)
+    permitted[:tools] = ::AutomatoAgents::AgentToolsField.stored_value(permitted[:tools]) if permitted.key?(:tools)
+    permitted
   end
 
   # index?team_id= lists the versions of one team

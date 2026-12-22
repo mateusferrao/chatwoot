@@ -1,0 +1,16 @@
+<% tools = field.tools %>
+<ul class="space-y-2">
+  <% field.tool_names.each do |tool| %>
+    <li>
+      <span class="font-medium"><%= t("automato_agents.tools.#{tool}") %>:</span>
+      <% if tools.enabled?(tool) %>
+        <%= t("automato_agents.super_admin.agent_tools.enabled") %>
+        <% if tool == "add_label" %>
+          · <%= t("automato_agents.super_admin.agent_tools.labels_short") %>: <%= tools.labels.join(", ") %>
+        <% end %>
+      <% else %>
+        <span class="text-n-slate-11"><%= t("automato_agents.super_admin.agent_tools.tool_off") %></span>
+      <% end %>
+    </li>
+  <% end %>
+</ul>

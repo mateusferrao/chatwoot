@@ -72,6 +72,7 @@ pt_BR:
         max_response_chars: 'Limite da resposta (caracteres)'
         model: 'Modelo (em branco: o padrão da conta)'
         handoff_rules: 'Passagem para humano'
+        tools: 'Ações'
         note: 'Nota'
         author: 'Autor'
         created_at: 'Salva em'
@@ -135,6 +136,9 @@ pt_BR:
               topics_blank: 'precisa de pelo menos um tema em "%{rule}" quando a regra está ligada'
               team_destination_not_assignable: 'precisa mandar "%{rule}" para um time da conta da versão'
               agent_destination_not_assignable: 'precisa mandar "%{rule}" para um agente confirmado de uma caixa de entrada da equipe, ou um administrador da conta'
+            tools:
+              labels_blank: 'precisam de pelo menos uma etiqueta em "Aplicar etiqueta" quando ela está ligada'
+              labels_not_found: 'têm etiquetas que não são da conta da versão: %{labels}'
         automato_agents/knowledge_source:
           attributes:
             team:
@@ -224,6 +228,8 @@ pt_BR:
         unknown_answer: 'Não sabe a resposta'
         sensitive_topics: 'Temas sensíveis'
         outside_hours: 'Fora do horário de atendimento'
+    tools:
+      add_label: 'Aplicar etiqueta'
     pdf_engines:
       native: 'Leitor do próprio modelo (mais barato)'
       mistral-ocr: 'OCR da Mistral (US$ 2 por mil páginas)'
@@ -299,6 +305,23 @@ pt_BR:
           unknown_answer: 'O agente não tem a informação para responder.'
           sensitive_topics: 'O cliente fala de um destes temas.'
           outside_hours: 'Troca a mensagem de qualquer passagem enquanto a caixa de entrada está fora do horário de atendimento (o destino continua o da regra). Sem horário configurado na caixa, nunca vale.'
+      agent_tools:
+        enabled: 'Ligada'
+        tool_off: 'Desligada'
+        hints:
+          add_label: 'O agente aplica na conversa a etiqueta do motivo do contato, entre as marcadas abaixo (só a equipe vê). O modelo precisa ser um Gemini 3 (veja o README).'
+        labels: 'Etiquetas que o agente pode aplicar (até %{max})'
+        labels_short: 'Etiquetas'
+        no_labels: 'A conta não tem etiquetas. Crie-as antes nas configurações da conta.'
+        labels_hint: 'Abra este formulário pela página da equipe (Configurar agente) para escolher as etiquetas da conta.'
+      tool_calls:
+        summary: '%{tool} "%{value}": %{status}'
+        simulated: '(simulada, nada aplicado)'
+        error: 'erro (%{error})'
+        statuses:
+          applied: 'aplicada'
+          already_present: 'já estava na conversa'
+          invalid: 'fora da lista, nada aplicado'
       active_version:
         none: 'Agente padrão (nenhuma versão salva)'
         version: 'Versão %{number}: %{name}'
@@ -352,6 +375,7 @@ pt_BR:
           agent: 'Agente'
         attachment_text: 'Virou texto:'
         chunks: 'Trechos da base'
+        tool_calls: 'Ações'
         no_chunks: 'nenhum'
         chunk: '%{title}, trecho %{position} (similaridade %{similarity})'
         chunk_by_words: '%{title}, trecho %{position} (achado só por palavras)'

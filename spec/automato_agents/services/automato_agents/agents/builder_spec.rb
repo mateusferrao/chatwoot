@@ -8,12 +8,15 @@ RSpec.describe AutomatoAgents::Agents::Builder do
   end
 
   def build_agent(use_cheaper_model: false, first_reply: false, summary: nil, contact_name: nil, knowledge: [])
+    described_class.for(run: turn_run(contact_name), setting: setting)
+                   .build(use_cheaper_model: use_cheaper_model, first_reply: first_reply, summary: summary, knowledge: knowledge)
+  end
+
+  def turn_run(contact_name = nil)
     contact = create(:contact, account: account, name: contact_name.to_s)
     conversation = create(:conversation, account: account, contact: contact)
-    run = AutomatoAgents::Run.create!(account: account, team: team.reload, conversation: conversation, status: 'running',
-                                      trigger_message_id: 1, started_at: Time.current)
-    described_class.for(run: run, setting: setting)
-                   .build(use_cheaper_model: use_cheaper_model, first_reply: first_reply, summary: summary, knowledge: knowledge)
+    AutomatoAgents::Run.create!(account: account, team: team.reload, conversation: conversation, status: 'running',
+                                trigger_message_id: 1, started_at: Time.current)
   end
 
   def knowledge_chunk(title, content)
@@ -260,6 +263,33 @@ RSpec.describe AutomatoAgents::Agents::Builder do
       expect(instructions).to include('Quando a informação não estiver em nenhum deles, diga que não tem essa informação e marque a passagem ' \
                                       '"nao_sei".', 'Nunca prometa um retorno')
       expect(instructions).not_to include(setting.unknown_answer_guide)
+    end
+  end
+
+  describe 'tools' do
+    it 'gives the agent the tools of the version, with a rule each after the handoff rules' do
+      create(:label, account: account, title: 'acesso')
+      save_version(tools: { 'add_label' => { 'enabled' => true, 'labels' => ['acesso'] } })
+
+      run = turn_run
+      builder = described_class.for(run: run, setting: setting)
+      tools = AutomatoAgents::Tools::Registry.for(builder.version, run: run, conversation: run.conversation, simulated: false)
+      agent = builder.build(use_cheaper_model: false, first_reply: false, summary: nil, knowledge: [], tools: tools)
+
+      expect(agent.tools.map(&:name)).to eq(['aplicar_etiqueta'])
+      tools_part = "#{described_class::TOOLS_HEADER}\n#{AutomatoAgents::Tools::AddLabel::INSTRUCTION}"
+      expect(agent.instructions).to include(tools_part)
+      expect(agent.instructions.index('Passagem para uma pessoa da equipe')).to be < agent.instructions.index(tools_part)
+      expect(agent.instructions.index(tools_part)).to be < agent.instructions.index('Seu nome é Clara.')
+    end
+
+    it 'leaves tools and their rules out without tools' do
+      save_version
+
+      agent = build_agent
+
+      expect(agent.tools).to eq([])
+      expect(agent.instructions).not_to include('Ferramentas')
     end
   end
 

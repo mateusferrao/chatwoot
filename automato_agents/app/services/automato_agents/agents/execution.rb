@@ -1,11 +1,19 @@
-# Runs the agent of a turn once (one provider request: the agent has no tools) and records each
-# model call: the usage in the ledger, with the team, the conversation (none in the playground)
-# and the run, and an llm_call step. Shared by the conversation turn (AutomatoAgents::Turn) and the
-# playground turn (AutomatoAgents::Playground::Turn).
+# Runs the agent of a turn and records each model call as it completes: the usage in the ledger,
+# with the team, the conversation (none in the playground) and the run, and an llm_call step.
+# Shared by the conversation turn (AutomatoAgents::Turn) and the playground turn
+# (AutomatoAgents::Playground::Turn).
+#
+# An agent without tools answers in one provider request. With tools (AutomatoAgents::Tools), each
+# response that calls tools is followed by another request with their results, up to
+# MAX_TOOL_ROUNDS; a model that keeps calling tools fails the run (Agents::Runner::MaxTurnsExceeded),
+# and so does a tool call after TOOL_ROUNDS_DEADLINE (AutomatoAgents::Tools::Base). Both keep the
+# turn within the conversation lock (see the time budget in AutomatoAgents::Llm::OpenRouterProvider).
+# The tool calls record their own tool_call steps, between the llm_call steps.
 class AutomatoAgents::Agents::Execution
-  # The agent has no tools, so one provider request answers it (see the time budget in
-  # AutomatoAgents::Llm::OpenRouterProvider).
-  MAX_TURNS = 1
+  # The requests after the first that a turn with tools may make.
+  MAX_TOOL_ROUNDS = 2
+  # Seconds since the turn started after which no tool call runs, so no request after one starts.
+  TOOL_ROUNDS_DEADLINE = 170
 
   def initialize(run:, llm_context:)
     @run = run
@@ -16,10 +24,8 @@ class AutomatoAgents::Agents::Execution
   # conversation_history before them. Returns the agent output (the JSON of Agents::Reply), once
   # its calls are recorded; raises the error of the run, or Turn::BlankTextError without output.
   def output(agent, input, history_entries)
-    llm_calls = []
-    started_at = Time.current
-    result = run_agent(agent, input, history_entries, llm_calls)
-    record_llm_calls(input, llm_calls, started_at)
+    result = run_agent(agent, input, history_entries)
+    raise @recording_error if @recording_error
     raise result.error if result.error
     raise AutomatoAgents::Turn::BlankTextError, 'the agent returned no text' if result.output.blank?
 
@@ -28,42 +34,44 @@ class AutomatoAgents::Agents::Execution
 
   private
 
-  # The callback only collects in memory: ai-agents swallows callback exceptions, so the usage
-  # is persisted afterwards, where a failure reaches the fallback path.
-  def run_agent(agent, input, history_entries, llm_calls)
-    collect_llm_call = proc do |_agent_name, called_model, response|
-      llm_calls << { model: called_model, response: response, finished_at: Time.current }
+  def run_agent(agent, input, history_entries)
+    request_started_at = Time.current
+    start_request = proc { request_started_at = Time.current }
+    record_call = proc do |_agent_name, called_model, response|
+      record_llm_call(input, called_model, response, request_started_at)
     end
 
     AutomatoAgents::Llm::ContextRunner.new(@llm_context).run(
       agent, input,
       context: { conversation_history: history_entries },
       registry: { agent.name => agent },
-      max_turns: MAX_TURNS,
-      callbacks: { llm_call_complete: [collect_llm_call] }
+      max_turns: max_turns(agent),
+      callbacks: { agent_thinking: [start_request], llm_call_complete: [record_call] }
     )
   end
 
-  def record_llm_calls(input, llm_calls, started_at)
-    previous_finish = started_at
-    llm_calls.each do |call|
-      record_llm_call(input, call, previous_finish)
-      previous_finish = call[:finished_at]
-    end
+  def max_turns(agent)
+    agent.tools.empty? ? 1 : 1 + MAX_TOOL_ROUNDS
   end
 
-  def record_llm_call(input, call, previous_finish)
-    response = call[:response]
+  # Called by ai-agents right after each response (agent_thinking right before each request).
+  # ai-agents swallows callback exceptions, so the first failure is kept for #output to raise,
+  # where it reaches the fallback path.
+  def record_llm_call(input, called_model, response, request_started_at)
+    return if @recording_error
+
     entry = AutomatoAgents::Usage::Recorder.record!(
-      account: @run.account, model: call[:model], message: response, team: @run.team, conversation: @run.conversation, run: @run
+      account: @run.account, model: called_model, message: response, team: @run.team, conversation: @run.conversation, run: @run
     )
     @run.add_step!(
       kind: 'llm_call',
-      name: call[:model],
+      name: called_model,
       input: { text: input },
       output: { content: response.content, input_tokens: entry.input_tokens, output_tokens: entry.output_tokens },
       cost_usd: entry.cost_usd,
-      duration_ms: ((call[:finished_at] - previous_finish) * 1000).round
+      duration_ms: ((Time.current - request_started_at) * 1000).round
     )
+  rescue StandardError => e
+    @recording_error = e
   end
 end

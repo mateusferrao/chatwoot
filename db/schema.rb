@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_21_205816) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_22_223925) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -373,6 +373,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_21_205816) do
     t.datetime "updated_at", null: false
     t.jsonb "handoff_rules", default: {}, null: false
     t.boolean "draft", default: false, null: false
+    t.jsonb "tools", default: {}, null: false
     t.index ["account_id"], name: "index_automato_agents_agent_versions_on_account_id"
     t.index ["team_id", "number"], name: "index_automato_agents_agent_versions_on_team_id_and_number", unique: true
   end

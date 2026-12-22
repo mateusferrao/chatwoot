@@ -203,6 +203,17 @@ RSpec.describe 'Super Admin automato agents playground', type: :request do
       expect(body).to include(%(action="/super_admin/automato_agents/playground_sessions/#{session.id}/messages"))
     end
 
+    it 'shows the simulated tool calls of each turn' do
+      question = session.messages.create!(role: 'customer', content: 'Não consigo acessar')
+      run = answered_turn(question, 'Vou te ajudar com o acesso.')
+      run.add_step!(kind: 'tool_call', name: 'aplicar_etiqueta', input: { etiqueta: 'acesso' },
+                    output: { status: 'applied', label: 'acesso', simulated: true })
+
+      get "/super_admin/automato_agents/playground_sessions/#{session.id}"
+
+      expect(CGI.unescapeHTML(response.body)).to include('Actions:', 'Apply label "acesso": applied (simulated, nothing applied)')
+    end
+
     it 'escapes what the customer and the model wrote' do
       question = session.messages.create!(role: 'customer', content: '<script>alert("cliente")</script>')
       answered_turn(question, '<script>alert("modelo")</script>')
