@@ -54,8 +54,10 @@ RSpec.describe AutomatoAgents::Knowledge::Search do
     end
   end
 
-  def find(text, previous_text: nil)
-    with_modified_env(AUTOMATO_AGENTS_OPENROUTER_API_KEY: 'test-key') { search.chunks_for(text, previous_text: previous_text) }
+  def find(text, material: nil, previous_text: nil)
+    with_modified_env(AUTOMATO_AGENTS_OPENROUTER_API_KEY: 'test-key') do
+      search.chunks_for(text, material: material, previous_text: previous_text)
+    end
   end
 
   def search_step
@@ -194,6 +196,28 @@ RSpec.describe AutomatoAgents::Knowledge::Search do
         [[question], ['quanto custa?', "#{'a' * 1_974} plano anual quanto custa?"],
          ["#{('texto colado ' * 300).last(1_974)}Qual o prazo do reembolso?"]]
       )
+    end
+
+    it 'searches what the customer said about an attachment alone and after it, and by words only what they said' do
+      stub_embeddings(query_vectors: { 'A IA consegue informar isso?' => vector(0.0, 1.0) })
+      setting.update!(knowledge_top_k: 1)
+      answer = chunk('A IA responde dúvidas com o material da empresa.', embedding: vector(0.0, 1.0))
+      chunk('Horário de atendimento: segunda a sexta.', embedding: vector(1.0, 0.0))
+
+      found = find('A IA consegue informar isso?', material: 'Horário de atendimento: segunda a sexta', previous_text: 'Oi')
+
+      expect(found).to eq([answer])
+      expect(embedding_inputs).to eq([['A IA consegue informar isso?', 'Horário de atendimento: segunda a sexta A IA consegue informar isso?']])
+      expect(search_step.input).to include('query' => 'A IA consegue informar isso?',
+                                           'context_query' => 'Horário de atendimento: segunda a sexta A IA consegue informar isso?')
+    end
+
+    it 'searches material sent without a word by itself' do
+      chunk('Plano anual: R$ 1.200.')
+
+      find('', material: 'Tabela de preços da clínica', previous_text: 'Oi')
+
+      expect(embedding_inputs).to eq([['Tabela de preços da clínica']])
     end
 
     it 'searches a sticker-only turn (no words) with the previous customer message' do

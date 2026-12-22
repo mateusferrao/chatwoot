@@ -8,10 +8,13 @@
 # fused by reciprocal rank (score = sum of 1 / (RRF_K + rank) over the lists), keeping the account
 # knowledge_top_k best.
 #
-# A short text ("e quanto custa?") is searched with its context too: by meaning both alone and after
-# the previous customer message, by words alone. The context gives the meaning of a follow-up, but
-# alone it would pull the search back to the previous subject ("e quais categorias?" after a
-# question about refunds), so the text itself keeps two of the three lists.
+# What the customer said is searched with its context too: by meaning both alone and after the
+# context, by words alone. The context gives the meaning of a follow-up, but alone it would pull the
+# search back to the previous subject ("e quais categorias?" after a question about refunds), so the
+# text itself keeps two of the three lists. The context is the material the customer sent with it
+# (a document, an image), or for a short text ("e quanto custa?") the previous customer message.
+# Searched alone, a long attachment would drown the question asked about it; material sent without
+# a word is searched by itself.
 #
 # A team without chunks (or a turn without words to search) is not searched, so it pays no
 # embedding. The chunks of a source being reprocessed, or whose reprocessing failed, are kept and
@@ -36,11 +39,12 @@ class AutomatoAgents::Knowledge::Search
     @setting = setting
   end
 
-  # The chunks for the customer's words, best first, each with its source loaded. previous_text:
-  # the words of the previous customer message, the context of a short text.
-  def chunks_for(text, previous_text: nil)
+  # The chunks for what the customer said, best first, each with its source loaded. material: the
+  # text of what they sent with it. previous_text: the previous customer message, the context of a
+  # short text.
+  def chunks_for(text, material: nil, previous_text: nil)
     started_at = Time.current
-    queries = queries_for(text, previous_text)
+    queries = queries_for(text, material.to_s.squish, previous_text.to_s.squish)
     return [] if queries.empty? || !AutomatoAgents::KnowledgeChunk.exists?(team_id: @run.team_id)
 
     by_meaning = nearest_chunks(queries)
@@ -52,14 +56,15 @@ class AutomatoAgents::Knowledge::Search
 
   private
 
-  # The text, and for a short one the text after the previous message (searched by meaning only).
-  # A turn without words (a sticker) is searched with the previous message. The end of a long
-  # query is kept: a question after a long paste or attachment survives.
-  def queries_for(text, previous_text)
+  # The text, and the text after its context (searched by meaning only). A turn without words is
+  # searched with its material, or without either (a sticker) with the previous message. The end
+  # of a long query is kept: a question after a long paste or attachment survives.
+  def queries_for(text, material, previous)
     query = text.to_s.squish
-    previous = previous_text.to_s.squish
     queries = if query.empty?
-                [previous]
+                [material.presence || previous]
+              elsif material.present?
+                [query, "#{material} #{query}"]
               elsif query.length < SHORT_QUERY_CHARS && previous.present?
                 [query, "#{previous} #{query}"]
               else
