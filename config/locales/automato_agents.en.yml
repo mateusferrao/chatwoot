@@ -304,6 +304,28 @@ en:
       knowledge: 'Knowledge base ingestion'
     super_admin:
       provisioning_failed: 'Saved, but provisioning failed: %{errors}'
+      counts:
+        account_settings:
+          one: '%{formatted} AI agents account'
+          other: '%{formatted} AI agents accounts'
+        teams:
+          one: '%{formatted} agent team'
+          other: '%{formatted} agent teams'
+        agent_versions:
+          one: '%{formatted} agent version'
+          other: '%{formatted} agent versions'
+        knowledge_sources:
+          one: '%{formatted} knowledge source'
+          other: '%{formatted} knowledge sources'
+        playground_sessions:
+          one: '%{formatted} playground session'
+          other: '%{formatted} playground sessions'
+      new_resource:
+        account_settings: 'New AI agents account'
+        teams: 'New agent team'
+        agent_versions: 'New agent version'
+        knowledge_sources: 'New knowledge source'
+        playground_sessions: 'New playground session'
       agent_versions:
         restore: 'Restore this version'
         restore_confirm: 'Create a new version with the content of this one and activate it?'

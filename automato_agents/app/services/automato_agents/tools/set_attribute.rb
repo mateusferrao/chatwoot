@@ -14,6 +14,7 @@ class AutomatoAgents::Tools::SetAttribute < AutomatoAgents::Tools::Base
   INSTRUCTION = "- #{NAME}: assim que o cliente informar o valor de um dos atributos, grave-o, no formato do atributo. " \
                 'Não diga ao cliente que gravou um atributo.'.freeze
   OWNERS = { 'conversation_attribute' => 'conversation', 'contact_attribute' => 'contact' }.freeze
+  DESCRIPTION_MAX_CHARS = 150
   OWNER_LABELS = { 'conversation_attribute' => 'da conversa', 'contact_attribute' => 'do contato' }.freeze
 
   def self.trace_value(input)
@@ -91,8 +92,14 @@ class AutomatoAgents::Tools::SetAttribute < AutomatoAgents::Tools::Base
     definitions.values.map do |definition|
       owner = OWNER_LABELS.fetch(definition.attribute_model)
       hint = AutomatoAgents::Tools::AttributeValue.new(definition).format_hint
-      "- #{definition.attribute_key} (#{definition.attribute_display_name.to_s.squish}, #{owner}): #{hint}"
+      about = ["#{account_text(definition.attribute_display_name, DESCRIPTION_MAX_CHARS)}, #{owner}", attribute_description(definition)].compact
+      "- #{definition.attribute_key} (#{about.join('; ')}): #{hint}"
     end.join("\n")
+  end
+
+  # The description the account gave the attribute, as data, nil without one.
+  def attribute_description(definition)
+    "descrição: #{account_text(definition.attribute_description, DESCRIPTION_MAX_CHARS)}" if definition.attribute_description.present?
   end
 
   # The definitions of the version keys the account still has, by key, in the order of the

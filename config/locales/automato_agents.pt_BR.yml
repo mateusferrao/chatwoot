@@ -304,6 +304,28 @@ pt_BR:
       knowledge: 'Ingestão da base de conhecimento'
     super_admin:
       provisioning_failed: 'Salvo, mas o provisionamento falhou: %{errors}'
+      counts:
+        account_settings:
+          one: '%{formatted} conta com agentes de IA'
+          other: '%{formatted} contas com agentes de IA'
+        teams:
+          one: '%{formatted} equipe de agentes'
+          other: '%{formatted} equipes de agentes'
+        agent_versions:
+          one: '%{formatted} versão do agente'
+          other: '%{formatted} versões do agente'
+        knowledge_sources:
+          one: '%{formatted} fonte da base de conhecimento'
+          other: '%{formatted} fontes da base de conhecimento'
+        playground_sessions:
+          one: '%{formatted} sessão de playground'
+          other: '%{formatted} sessões de playground'
+      new_resource:
+        account_settings: 'Nova conta com agentes de IA'
+        teams: 'Nova equipe de agentes'
+        agent_versions: 'Nova versão do agente'
+        knowledge_sources: 'Nova fonte da base de conhecimento'
+        playground_sessions: 'Nova sessão de playground'
       agent_versions:
         restore: 'Restaurar esta versão'
         restore_confirm: 'Criar uma versão nova com o conteúdo desta e ativá-la?'

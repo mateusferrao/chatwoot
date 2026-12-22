@@ -55,6 +55,13 @@ RSpec.describe AutomatoAgents::Tools::SetAttribute do
     expect(tool.parameters_schema['required']).to eq(%w[atributo valor])
   end
 
+  it 'gives the model the description of an attribute the account wrote, as data' do
+    CustomAttributeDefinition.find_by!(attribute_key: 'email_compra').update!(attribute_description: "O e-mail usado\nna compra")
+
+    expect(tool.parameters_schema.dig('properties', 'valor', 'description'))
+      .to include('- email_compra (E-mail da compra, do contato; descrição: O e-mail usado na compra): texto de até 500 caracteres')
+  end
+
   it 'writes a conversation attribute merged into the ones it has, and records the call' do
     expect(call_tool(atributo: 'motivo', valor: 'reembolso')).to eq('Atributo "motivo" gravado.')
 

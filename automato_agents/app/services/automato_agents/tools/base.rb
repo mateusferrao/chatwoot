@@ -62,6 +62,13 @@ class AutomatoAgents::Tools::Base < Agents::Tool
     raise NotImplementedError, "#{self.class.name} must implement #call_tool"
   end
 
+  # A text of the account (a label or attribute description, typed in the Chatwoot settings) as
+  # data for a tool description: one line, without brackets that would open a tag of the
+  # instructions (Agents::Builder::NEUTRAL_BRACKETS), and short.
+  def account_text(text, max_chars)
+    text.to_s.squish.tr(*AutomatoAgents::Agents::Builder::NEUTRAL_BRACKETS).truncate(max_chars)
+  end
+
   # Chatwoot names the author of the activity messages of a conversation change (e.g. "set the
   # priority to urgent") after Current.user, which is the bot itself when a bot changes the
   # conversation through the API with its token (AccessTokenAuthHelper). The change is made as the
