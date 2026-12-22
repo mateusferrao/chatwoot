@@ -1,5 +1,6 @@
 # What the playground session page shows of each turn, read from its run and steps: the knowledge
-# base chunks used, the models called, the duration and the simulated handoff.
+# base chunks used, the tool calls (simulated), the models called, the duration and the simulated
+# handoff.
 module AutomatoAgents::PlaygroundHelper
   # The session page reloads itself this often while the agent is answering.
   REFRESH_SECONDS = 3
@@ -24,6 +25,11 @@ module AutomatoAgents::PlaygroundHelper
     return t("#{scope}.chunk_by_words", **attributes) if chunk['similarity'].nil?
 
     t("#{scope}.chunk", **attributes, similarity: chunk['similarity'].to_f.round(2))
+  end
+
+  # One line for each tool call of the run (simulated in the playground), in order.
+  def playground_tool_calls(run)
+    run.steps.select { |step| step.kind == 'tool_call' }.map { |step| AutomatoAgents::RunStepsField.tool_call_summary(step) }
   end
 
   def playground_models(run)

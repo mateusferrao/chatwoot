@@ -368,6 +368,43 @@ RSpec.describe AutomatoAgents::Playground::Turn do
     end
   end
 
+  describe 'simulated tools' do
+    let(:version) do
+      create(:label, account: account, title: 'acesso')
+      create(:automato_agents_agent_version, team: team, tools: { 'add_label' => { 'enabled' => true, 'labels' => ['acesso'] } })
+    end
+    let(:tool_call_body) do
+      response_body.deep_merge(
+        choices: [{
+          index: 0, finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant', content: nil,
+            tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'aplicar_etiqueta', arguments: '{"etiqueta":"acesso"}' } }]
+          }
+        }]
+      )
+    end
+
+    it 'records the tool call as simulated, applies nothing and answers with the next request' do
+      stub_request(:post, completions_url).to_return(
+        { status: 200, body: tool_call_body.to_json, headers: { 'Content-Type' => 'application/json' } },
+        { status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      )
+      customer_writes('Não consigo acessar o curso')
+
+      expect { run_turn }.not_to change(ActsAsTaggableOn::Tagging, :count)
+
+      run = AutomatoAgents::Run.sole
+      expect(run.status).to eq('succeeded')
+      expect(run.steps.map(&:kind)).to eq(%w[llm_call tool_call llm_call message_sent])
+      expect(run.steps.second).to have_attributes(
+        name: 'aplicar_etiqueta', input: { 'etiqueta' => 'acesso' }, output: { 'status' => 'applied', 'label' => 'acesso', 'simulated' => true }
+      )
+      expect(agent_messages.map(&:content)).to eq([agent_reply])
+      expect(JSON.parse(agent_requests.first.body)['tools'].sole.dig('function', 'name')).to eq('aplicar_etiqueta')
+    end
+  end
+
   describe 'failures' do
     it 'fails the run and writes the fallback message, with nothing handed off' do
       stub_request(:post, completions_url).to_return(status: 500, body: { error: { message: 'upstream down' } }.to_json,
@@ -382,6 +419,16 @@ RSpec.describe AutomatoAgents::Playground::Turn do
       expect(agent_messages.map { |message| [message.content, message.run_id] }).to eq([[fallback_message, run.id]])
       expect(session.reload).to have_attributes(handed_off_rule: nil)
       expect(session).to be_accepts_messages
+    end
+
+    it 'fails the run and writes the fallback message when the model call fails to be recorded' do
+      allow(AutomatoAgents::Usage::Recorder).to receive(:record!).and_raise(ActiveRecord::ActiveRecordError, 'ledger write failed')
+      customer_writes('Oi')
+
+      run_turn
+
+      expect(AutomatoAgents::Run.sole).to have_attributes(status: 'failed', error_class: 'ActiveRecord::ActiveRecordError')
+      expect(agent_messages.map(&:content)).to eq([fallback_message])
     end
 
     context 'without the OpenRouter key' do

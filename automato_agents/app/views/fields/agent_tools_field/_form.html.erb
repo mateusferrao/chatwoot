@@ -1,0 +1,37 @@
+<% tools = field.tools %>
+<% name = "#{f.object_name}[tools]" %>
+<% id = "#{f.object_name}_tools" %>
+<%= render "field", f: f, field: field, wide: true do %>
+  <div class="space-y-3">
+    <% field.tool_names.each do |tool| %>
+      <fieldset class="space-y-2 rounded-lg border border-n-weak p-3">
+        <legend class="px-1 font-medium"><%= t("automato_agents.tools.#{tool}") %></legend>
+        <p class="text-label-small text-n-slate-11"><%= t("automato_agents.super_admin.agent_tools.hints.#{tool}") %></p>
+        <%= render "check_tile", label: t("automato_agents.super_admin.agent_tools.enabled") do %>
+          <%= hidden_field_tag "#{name}[#{tool}][enabled]", "0", id: nil %>
+          <%= check_box_tag "#{name}[#{tool}][enabled]", "1", tools.enabled?(tool), id: "#{id}_#{tool}_enabled", class: ui(:checkbox) %>
+        <% end %>
+        <% if tool == "add_label" %>
+          <div>
+            <p class="text-label-small text-n-slate-11"><%= t("automato_agents.super_admin.agent_tools.labels", max: AutomatoAgents::AgentTools::MAX_LABELS) %></p>
+            <%= hidden_field_tag "#{name}[#{tool}][labels][]", "", id: nil %>
+            <% if field.label_options.empty? %>
+              <p class="mt-1 text-label-small text-n-slate-11"><%= t("automato_agents.super_admin.agent_tools.no_labels") %></p>
+            <% else %>
+              <div class="mt-1 grid gap-2 sm:grid-cols-2">
+                <% field.label_options.each_with_index do |label, index| %>
+                  <%= render "check_tile", label: label do %>
+                    <%= check_box_tag "#{name}[#{tool}][labels][]", label, tools.labels.include?(label), id: "#{id}_#{tool}_labels_#{index}", class: ui(:checkbox) %>
+                  <% end %>
+                <% end %>
+              </div>
+            <% end %>
+          </div>
+        <% end %>
+      </fieldset>
+    <% end %>
+  </div>
+  <% unless field.account? %>
+    <p class="mt-2 text-label-small text-n-slate-11"><%= t("automato_agents.super_admin.agent_tools.labels_hint") %></p>
+  <% end %>
+<% end %>

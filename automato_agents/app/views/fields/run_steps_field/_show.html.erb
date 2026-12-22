@@ -21,6 +21,9 @@
             <% if step.name.present? %>
               <div class="font-mono text-xs"><%= step.name %></div>
             <% end %>
+            <% if step.kind == "tool_call" %>
+              <div class="text-xs"><%= field.tool_call_summary(step) %></div>
+            <% end %>
           </td>
           <td class="whitespace-nowrap tabular-nums"><%= step.duration_ms ? "#{step.duration_ms} ms" : "—" %></td>
           <td class="whitespace-nowrap tabular-nums"><%= step.cost_usd ? "US$ #{step.cost_usd.round(6)}" : "—" %></td>

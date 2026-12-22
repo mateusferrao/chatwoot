@@ -144,6 +144,20 @@ RSpec.describe 'Super Admin automato agents runs', type: :request do
       expect(body).to include("app/accounts/#{account.id}/conversations/#{conversation.display_id}")
     end
 
+    it 'shows each tool call of a run in one readable line' do
+      run = create_run
+      run.add_step!(kind: 'tool_call', name: 'aplicar_etiqueta', input: { etiqueta: 'acesso' }, output: { status: 'applied', label: 'acesso' })
+      run.add_step!(kind: 'tool_call', name: 'aplicar_etiqueta', input: { etiqueta: 'outra' }, output: { status: 'invalid' })
+      run.add_step!(kind: 'tool_call', name: 'aplicar_etiqueta', input: { etiqueta: 'acesso' },
+                    output: { error: 'ActiveRecord::ActiveRecordError', message: 'labels write failed' })
+
+      get "/super_admin/automato_agents/runs/#{run.id}"
+
+      body = CGI.unescapeHTML(response.body)
+      expect(body).to include('Tool', 'Apply label "acesso": applied', 'Apply label "outra": not in the list, nothing applied',
+                              'Apply label "acesso": error (ActiveRecord::ActiveRecordError)')
+    end
+
     it 'links the team page to the runs of the team' do
       get "/super_admin/automato_agents/teams/#{team.id}"
 

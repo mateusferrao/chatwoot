@@ -196,6 +196,87 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
       expect(response.body).to include('Default agent (no saved version)')
     end
 
+    describe 'actions (tools)' do
+      before do
+        create(:label, account: account, title: 'acesso')
+        create(:label, account: account, title: 'pagamento')
+        create(:label, account: create(:account), title: 'de-outra-conta')
+      end
+
+      it 'creates a version with apply label on and the checked labels of the account' do
+        create_version(team_id: team.id, display_name: 'Clara', tools: { add_label: { enabled: '1', labels: ['', 'acesso', 'pagamento'] } })
+
+        version = AutomatoAgents::AgentVersion.sole
+        expect(response).to redirect_to("/super_admin/automato_agents/agent_versions/#{version.id}")
+        expect(version.tools).to eq('add_label' => { 'enabled' => true, 'labels' => %w[acesso pagamento] })
+      end
+
+      it 'creates a version with apply label off and no label checked' do
+        create_version(team_id: team.id, display_name: 'Clara', tools: { add_label: { enabled: '0', labels: [''] } })
+
+        expect(AutomatoAgents::AgentVersion.sole.tools).to eq('add_label' => { 'enabled' => false, 'labels' => [] })
+      end
+
+      it 'shows a label that is not of the account, or apply label on without labels, on the form with 422' do
+        create_version(team_id: team.id, display_name: 'Clara', tools: { add_label: { enabled: '1', labels: ['', 'acesso', 'de-outra-conta'] } })
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(CGI.unescapeHTML(response.body)).to include('Actions have labels that are not of the account of the version: de-outra-conta')
+
+        create_version(team_id: team.id, display_name: 'Clara', tools: { add_label: { enabled: '1', labels: [''] } })
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(CGI.unescapeHTML(response.body)).to include('Actions need at least one label in "Apply label" while it is on')
+        expect(AutomatoAgents::AgentVersion.count).to eq(0)
+      end
+
+      it 'shows an action posted out of shape on the form with 422' do
+        create_version(team_id: team.id, display_name: 'Clara', tools: { add_label: [{ enabled: '1' }] })
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(AutomatoAgents::AgentVersion.count).to eq(0)
+      end
+
+      it 'shows the actions of a version' do
+        on = save_version(tools: { 'add_label' => { 'enabled' => true, 'labels' => %w[acesso pagamento] } })
+        off = save_version
+
+        get "/super_admin/automato_agents/agent_versions/#{on.id}"
+        expect(CGI.unescapeHTML(response.body)).to include('Actions', 'Apply label:', 'Labels: acesso, pagamento')
+
+        get "/super_admin/automato_agents/agent_versions/#{off.id}"
+        expect(CGI.unescapeHTML(response.body)).to match(%r{Apply label:</span>\s*<span class="text-n-slate-11">Off})
+      end
+
+      it 'prefills the actions of the active version, offering only the labels of the team account' do
+        save_version(tools: { 'add_label' => { 'enabled' => true, 'labels' => ['pagamento'] } })
+
+        get "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}"
+
+        body = CGI.unescapeHTML(response.body)
+        expect(body).to match(/id="automato_agents_agent_version_tools_add_label_enabled" value="1" class="[^"]*" checked="checked"/)
+        labels_name = Regexp.escape('name="automato_agents_agent_version[tools][add_label][labels][]"')
+        expect(body).to match(%r{#{labels_name} id="[^"]*" value="acesso" class="[^"]*" />})
+        expect(body).to match(/#{labels_name} id="[^"]*" value="pagamento" class="[^"]*" checked/)
+        expect(body).not_to include('de-outra-conta')
+      end
+
+      it 'asks to open the form from the team page to choose labels' do
+        get '/super_admin/automato_agents/agent_versions/new'
+
+        expect(response.body).to include('Open this form from the team page (Configure agent) to pick the labels of its account.')
+      end
+
+      it 'restores the actions of a version' do
+        old = save_version(tools: { 'add_label' => { 'enabled' => true, 'labels' => ['acesso'] } })
+        save_version
+
+        post "/super_admin/automato_agents/agent_versions/#{old.id}/restore"
+
+        expect(AutomatoAgents::AgentVersion.order(:id).last.tools).to eq('add_label' => { 'enabled' => true, 'labels' => ['acesso'] })
+      end
+    end
+
     describe 'human handoff rules' do
       let(:chatwoot_team) { create(:team, account: account, name: 'Financeiro') }
       let(:human_agent) { create(:user, account: account, name: 'Bia Atendente') }
@@ -294,6 +375,13 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
           'Human handoff needs the message of "Request for a person" while the rule is on',
           'Human handoff must send "Request for a person" to a team of the account of the version'
         )
+        expect(AutomatoAgents::AgentVersion.count).to eq(0)
+      end
+
+      it 'shows a rule posted out of shape on the form with 422' do
+        create_version(team_id: team.id, display_name: 'Clara', handoff_rules: { human_request: [{ enabled: '1' }] })
+
+        expect(response).to have_http_status(:unprocessable_entity)
         expect(AutomatoAgents::AgentVersion.count).to eq(0)
       end
 

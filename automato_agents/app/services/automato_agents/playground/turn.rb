@@ -2,7 +2,7 @@
 # AutomatoAgents::Playground::TurnJob under the session lock. It answers the customer messages of
 # the session not answered yet as the conversation turn (AutomatoAgents::Turn) does, with the same
 # pieces: the media port turns the attachments into text, the team knowledge base is searched, the
-# agent of the session version (Agents::Builder) answers once (Agents::Execution, usage in the
+# agent of the session version (Agents::Builder) answers (Agents::Execution, usage in the
 # ledger with the run) and the handoff rules decide (HandoffDecision). Everything stays in the
 # session: the replies are agent messages of it, nothing goes to WhatsApp or to the account CRM.
 # Unlike the real turn:
@@ -11,6 +11,8 @@
 # - there is no budget policy (it is a tool of the Automato team), though the cost goes to the ledger;
 # - a handoff is simulated: the customer gets the rule message, the step records the rule and its
 #   destination, and the session takes no more messages. outside_hours never applies (no inbox);
+# - the tools of the version are simulated: each call is checked and recorded as a tool_call step
+#   with simulated: true, and nothing is applied (AutomatoAgents::Tools::Base);
 # - on a failure the session gets the account fallback message, with nothing handed off.
 class AutomatoAgents::Playground::Turn
   CONTACT_NAME = 'Cliente de teste'.freeze
@@ -75,7 +77,8 @@ class AutomatoAgents::Playground::Turn
     history = AutomatoAgents::Playground::History.new(@session, answering: messages, limit: @setting.history_messages_limit - messages.size)
     knowledge = AutomatoAgents::Knowledge::Search.new(run: @run, setting: @setting)
                                                  .chunks_for(input.words, material: input.material, previous_text: history.last_customer_words)
-    agent = builder.build(use_cheaper_model: false, first_reply: first_reply?, summary: nil, knowledge: knowledge)
+    tools = AutomatoAgents::Tools::Registry.for(@session.agent_version, run: @run, conversation: nil, simulated: true)
+    agent = builder.build(use_cheaper_model: false, first_reply: first_reply?, summary: nil, knowledge: knowledge, tools: tools)
     output = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context).output(agent, input.text, history.entries)
     deliver(AutomatoAgents::HandoffDecision.new(output, builder.handoff_rules))
     finish_run('succeeded')

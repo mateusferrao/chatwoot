@@ -225,11 +225,92 @@ RSpec.describe AutomatoAgents::AgentVersion do
     end
   end
 
+  describe 'tools' do
+    let(:account) { team.account }
+
+    before do
+      create(:label, account: account, title: 'acesso')
+      create(:label, account: account, title: 'pagamento')
+    end
+
+    def version_with(tools)
+      build(:automato_agents_agent_version, team: team, tools: tools)
+    end
+
+    def add_label(**attributes)
+      { 'add_label' => { 'enabled' => true, 'labels' => %w[acesso pagamento] }.merge(attributes.stringify_keys) }
+    end
+
+    it 'saves without tools (an empty hash, the default): none is on' do
+      version = create_version
+
+      expect(version.tools).to eq({})
+      expect(version.agent_tools.enabled_tools).to eq([])
+    end
+
+    it 'saves add_label with labels of the account' do
+      version = create_version(tools: add_label)
+
+      expect(version.reload.tools).to eq(add_label)
+      expect(version.agent_tools.enabled_tools).to eq(['add_label'])
+      expect(version.agent_tools.labels).to eq(%w[acesso pagamento])
+    end
+
+    it 'rejects labels that are not of the account of the version, on or off' do
+      create(:label, title: 'outra')
+
+      [add_label(labels: %w[acesso outra]), add_label(enabled: false, labels: %w[inexistente])].each do |tools|
+        version = version_with(tools)
+
+        expect(version).not_to be_valid
+        expect(version.errors[:tools]).to eq(["have labels that are not of the account of the version: #{tools['add_label']['labels'].last}"])
+      end
+    end
+
+    it 'requires a label while add_label is on' do
+      version = version_with(add_label(labels: []))
+
+      expect(version).not_to be_valid
+      expect(version.errors[:tools]).to eq(['need at least one label in "Apply label" while it is on'])
+      expect(version_with(add_label(enabled: false, labels: []))).to be_valid
+    end
+
+    it 'is not restored once one of its labels left the account' do
+      version = create_version(tools: add_label)
+      Label.find_by!(account: account, title: 'pagamento').destroy!
+
+      expect { version.restore!(author: super_admin) }.to raise_error(ActiveRecord::RecordInvalid, /pagamento/)
+    end
+
+    it 'rejects a shape out of the schema: unknown tools or keys, wrong types, repeated, blank or too many labels' do
+      many_labels = Array.new(AutomatoAgents::AgentTools::MAX_LABELS + 1) { |index| "etiqueta#{index}" }
+      many_labels.each { |title| create(:label, account: account, title: title) }
+      invalid = [
+        { 'send_email' => { 'enabled' => true } },
+        add_label(enabled: 'yes'),
+        add_label(extra: 1),
+        { 'add_label' => { 'labels' => ['acesso'] } },
+        add_label(labels: 'acesso'),
+        add_label(labels: %w[acesso acesso]),
+        add_label(labels: ['']),
+        add_label(labels: many_labels),
+        []
+      ]
+
+      invalid.each do |tools|
+        expect(version_with(tools)).not_to be_valid, "expected #{tools.inspect} to be invalid"
+      end
+    end
+  end
+
   describe '#restore!' do
     it 'creates a new active version with the content of the restored one and a note' do
       rules = { 'human_request' => { 'enabled' => false }, 'unknown_answer' => { 'enabled' => true, 'after' => 2, 'message' => 'Já volto.' } }
+      create(:label, account: team.account, title: 'acesso')
+      tools = { 'add_label' => { 'enabled' => true, 'labels' => ['acesso'] } }
       old = create_version(display_name: 'Ana', persona: 'Recepcionista', tone: 'Formal', instructions: 'Agende consultas',
-                           greeting: 'Olá!', max_response_chars: 300, model: 'openai/gpt-5-mini', note: 'Primeira', handoff_rules: rules)
+                           greeting: 'Olá!', max_response_chars: 300, model: 'openai/gpt-5-mini', note: 'Primeira', handoff_rules: rules,
+                           tools: tools)
       create_version(display_name: 'Bia')
 
       restored = old.restore!(author: super_admin)
@@ -237,7 +318,7 @@ RSpec.describe AutomatoAgents::AgentVersion do
       expect(restored).to have_attributes(
         number: 3, display_name: 'Ana', persona: 'Recepcionista', tone: 'Formal', instructions: 'Agende consultas',
         greeting: 'Olá!', max_response_chars: 300, model: 'openai/gpt-5-mini', author_id: super_admin.id,
-        note: 'Restored from version 1', handoff_rules: rules
+        note: 'Restored from version 1', handoff_rules: rules, tools: tools
       )
       expect(team.reload.active_version).to eq(restored)
       expect(described_class.where(team: team).order(:number).pluck(:display_name)).to eq(%w[Ana Bia Ana])
