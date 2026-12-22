@@ -31,6 +31,13 @@ RSpec.describe AutomatoAgents::Tools::Registry do
     expect(tools.sole.name).to eq('aplicar_etiqueta')
   end
 
+  it 'leaves out apply label once none of its labels is left in the account' do
+    version = create(:automato_agents_agent_version, team: team, tools: { 'add_label' => { 'enabled' => true, 'labels' => ['acesso'] } })
+    Label.find_by!(account: team.account, title: 'acesso').destroy!
+
+    expect(tools_of(version)).to eq([])
+  end
+
   it 'tells the key of a tool by the name the model calls it by' do
     expect(described_class.key_of('aplicar_etiqueta')).to eq('add_label')
     expect(described_class.key_of('outra')).to be_nil

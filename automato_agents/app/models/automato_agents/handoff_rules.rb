@@ -121,7 +121,9 @@ class AutomatoAgents::HandoffRules
   def rule_data(rule)
     return default_human_request if rule == 'human_request' && !@data.key?('human_request')
 
-    @data[rule] || {}
+    # a rule out of shape (only on a version being rejected, re-rendered in its form) reads as off
+    data = @data[rule]
+    data.is_a?(Hash) ? data : {}
   end
 
   private

@@ -421,6 +421,16 @@ RSpec.describe AutomatoAgents::Playground::Turn do
       expect(session).to be_accepts_messages
     end
 
+    it 'fails the run and writes the fallback message when the model call fails to be recorded' do
+      allow(AutomatoAgents::Usage::Recorder).to receive(:record!).and_raise(ActiveRecord::ActiveRecordError, 'ledger write failed')
+      customer_writes('Oi')
+
+      run_turn
+
+      expect(AutomatoAgents::Run.sole).to have_attributes(status: 'failed', error_class: 'ActiveRecord::ActiveRecordError')
+      expect(agent_messages.map(&:content)).to eq([fallback_message])
+    end
+
     context 'without the OpenRouter key' do
       let(:api_key) { nil }
 

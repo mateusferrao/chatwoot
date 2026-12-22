@@ -5,14 +5,15 @@
 #
 # An agent without tools answers in one provider request. With tools (AutomatoAgents::Tools), each
 # response that calls tools is followed by another request with their results, up to
-# MAX_TOOL_ROUNDS; a model that keeps calling tools fails the run (Agents::Runner::MaxTurnsExceeded),
-# and so does a tool call after TOOL_ROUNDS_DEADLINE (AutomatoAgents::Tools::Base). Both keep the
-# turn within the conversation lock (see the time budget in AutomatoAgents::Llm::OpenRouterProvider).
-# The tool calls record their own tool_call steps, between the llm_call steps.
+# MAX_TOOL_ROUNDS; a model that keeps calling tools fails the run (Agents::Runner::MaxTurnsExceeded).
+# The RoundGuard stops the run before any tool call or later request once TOOL_ROUNDS_DEADLINE has
+# passed, or once a call failed to be recorded. Both bounds keep the turn within the conversation
+# lock (see the time budget in AutomatoAgents::Llm::OpenRouterProvider). The tool calls record
+# their own tool_call steps, between the llm_call steps.
 class AutomatoAgents::Agents::Execution
   # The requests after the first that a turn with tools may make.
   MAX_TOOL_ROUNDS = 2
-  # Seconds since the turn started after which no tool call runs, so no request after one starts.
+  # Seconds since the run started after which no tool call runs and no request after the first starts.
   TOOL_ROUNDS_DEADLINE = 170
 
   def initialize(run:, llm_context:)
@@ -24,8 +25,9 @@ class AutomatoAgents::Agents::Execution
   # conversation_history before them. Returns the agent output (the JSON of Agents::Reply), once
   # its calls are recorded; raises the error of the run, or Turn::BlankTextError without output.
   def output(agent, input, history_entries)
+    @guard = AutomatoAgents::Agents::RoundGuard.new(@run)
     result = run_agent(agent, input, history_entries)
-    raise @recording_error if @recording_error
+    raise @guard.recording_error if @guard.recording_error
     raise result.error if result.error
     raise AutomatoAgents::Turn::BlankTextError, 'the agent returned no text' if result.output.blank?
 
@@ -41,7 +43,7 @@ class AutomatoAgents::Agents::Execution
       record_llm_call(input, called_model, response, request_started_at)
     end
 
-    AutomatoAgents::Llm::ContextRunner.new(@llm_context).run(
+    AutomatoAgents::Llm::ContextRunner.new(@llm_context, guard: @guard).run(
       agent, input,
       context: { conversation_history: history_entries },
       registry: { agent.name => agent },
@@ -55,11 +57,9 @@ class AutomatoAgents::Agents::Execution
   end
 
   # Called by ai-agents right after each response (agent_thinking right before each request).
-  # ai-agents swallows callback exceptions, so the first failure is kept for #output to raise,
-  # where it reaches the fallback path.
+  # ai-agents swallows callback exceptions, so a failure goes to the guard, which stops any tool
+  # call or request after it, and #output raises it, where it reaches the fallback path.
   def record_llm_call(input, called_model, response, request_started_at)
-    return if @recording_error
-
     entry = AutomatoAgents::Usage::Recorder.record!(
       account: @run.account, model: called_model, message: response, team: @run.team, conversation: @run.conversation, run: @run
     )
@@ -72,6 +72,6 @@ class AutomatoAgents::Agents::Execution
       duration_ms: ((Time.current - request_started_at) * 1000).round
     )
   rescue StandardError => e
-    @recording_error = e
+    @guard.recording_failed!(e)
   end
 end

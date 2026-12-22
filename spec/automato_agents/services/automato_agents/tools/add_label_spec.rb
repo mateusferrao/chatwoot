@@ -102,27 +102,20 @@ RSpec.describe AutomatoAgents::Tools::AddLabel do
     expect(tool_step.output).to eq('error' => 'ActiveRecord::ActiveRecordError', 'message' => 'labels write failed')
   end
 
-  describe 'the tool rounds deadline' do
-    let(:deadline) { AutomatoAgents::Agents::Execution::TOOL_ROUNDS_DEADLINE }
+  describe 'labels no longer in the account' do
+    it 'leaves out a label deleted since the version was saved, from the description and from what it applies' do
+      Label.find_by!(account: account, title: 'pagamento').destroy!
 
-    # the run starts on a whole second, which travel_to keeps
-    before { freeze_time }
-
-    it 'acts until the deadline since the run started' do
-      travel_to(run.started_at + deadline - 1)
-
-      call_tool(etiqueta: 'acesso')
-
-      expect(conversation.reload.label_list).to eq(['acesso'])
+      expect(tool.parameters_schema.dig('properties', 'etiqueta', 'description')).to eq('Uma destas etiquetas, escrita exatamente assim: acesso.')
+      expect(call_tool(etiqueta: 'pagamento')).to eq('Etiqueta inválida: nada foi aplicado. Use uma destas, escrita exatamente assim: acesso.')
+      expect(conversation.reload.label_list).to be_empty
+      expect(tool).to be_available
     end
 
-    it 'applies nothing once the deadline has passed, recording the error and raising it' do
-      travel_to(run.started_at + deadline)
+    it 'is not available once no label of the version is left in the account' do
+      account.labels.destroy_all
 
-      expect { call_tool(etiqueta: 'acesso') }.to raise_error(AutomatoAgents::Tools::DeadlineExceededError)
-
-      expect(conversation.reload.label_list).to be_empty
-      expect(tool_step.output).to include('error' => 'AutomatoAgents::Tools::DeadlineExceededError')
+      expect(tool).not_to be_available
     end
   end
 end

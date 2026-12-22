@@ -28,10 +28,11 @@ class AutomatoAgents::HandoffRulesField < Administrate::Field::Base
     false
   end
 
-  # posted: the permitted handoff_rules params (blank strings already nil).
+  # posted: the permitted handoff_rules params (blank strings already nil). A rule posted in another
+  # shape (e.g. a list) is kept as posted, for the version validation to reject.
   def self.stored_value(posted)
     posted.to_h.slice(*AutomatoAgents::HandoffRules::RULES).to_h do |rule, values|
-      [rule, stored_rule(rule, values.to_h)]
+      [rule, values.is_a?(Hash) ? stored_rule(rule, values) : values]
     end
   end
 

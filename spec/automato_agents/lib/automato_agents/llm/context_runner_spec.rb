@@ -63,6 +63,43 @@ RSpec.describe AutomatoAgents::Llm::ContextRunner do
     RubyLLM.config.openrouter_api_key = global_key
   end
 
+  describe 'with a guard' do
+    let(:guard) { instance_double(AutomatoAgents::Agents::RoundGuard, before_tool_call!: nil, before_request!: nil) }
+    let(:tool_call_body) do
+      response_body.deep_merge(
+        choices: [{
+          index: 0, finish_reason: 'tool_calls',
+          message: { role: 'assistant', content: nil,
+                     tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'nao_existe', arguments: '{}' } }] }
+        }]
+      )
+    end
+
+    def run_guarded
+      described_class.new(llm_context, guard: guard).run(agent, 'Oi', registry: { agent.name => agent }, max_turns: 2)
+    end
+
+    it 'calls the guard before each request and each tool call, a tool name not registered too' do
+      stub_request(:post, completions_url).to_return(
+        { status: 200, body: tool_call_body.to_json, headers: { 'Content-Type' => 'application/json' } },
+        { status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      )
+
+      expect(run_guarded.output).to eq('Oi!')
+      expect(guard).to have_received(:before_request!).twice
+      expect(guard).to have_received(:before_tool_call!).once
+    end
+
+    it 'ends the run with the error the guard raises, before the request is sent' do
+      allow(guard).to receive(:before_request!).and_raise(AutomatoAgents::Agents::ToolRoundsDeadlineError, 'late')
+
+      result = run_guarded
+
+      expect(result.error).to be_a(AutomatoAgents::Agents::ToolRoundsDeadlineError)
+      expect(completion_stub).not_to have_been_requested
+    end
+  end
+
   it 'emits llm_call_complete with the model and the response' do
     calls = []
 

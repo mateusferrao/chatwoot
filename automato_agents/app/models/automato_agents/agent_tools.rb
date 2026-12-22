@@ -55,7 +55,9 @@ class AutomatoAgents::AgentTools
     Array(tool_data('add_label')['labels'])
   end
 
+  # A tool stored out of shape (only on a version being rejected, re-rendered in its form) reads as off.
   def tool_data(tool)
-    @data[tool] || {}
+    data = @data[tool]
+    data.is_a?(Hash) ? data : {}
   end
 end

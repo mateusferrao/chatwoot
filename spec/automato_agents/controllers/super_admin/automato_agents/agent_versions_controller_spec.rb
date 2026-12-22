@@ -230,6 +230,13 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
         expect(AutomatoAgents::AgentVersion.count).to eq(0)
       end
 
+      it 'shows an action posted out of shape on the form with 422' do
+        create_version(team_id: team.id, display_name: 'Clara', tools: { add_label: [{ enabled: '1' }] })
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(AutomatoAgents::AgentVersion.count).to eq(0)
+      end
+
       it 'shows the actions of a version' do
         on = save_version(tools: { 'add_label' => { 'enabled' => true, 'labels' => %w[acesso pagamento] } })
         off = save_version
@@ -368,6 +375,13 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
           'Human handoff needs the message of "Request for a person" while the rule is on',
           'Human handoff must send "Request for a person" to a team of the account of the version'
         )
+        expect(AutomatoAgents::AgentVersion.count).to eq(0)
+      end
+
+      it 'shows a rule posted out of shape on the form with 422' do
+        create_version(team_id: team.id, display_name: 'Clara', handoff_rules: { human_request: [{ enabled: '1' }] })
+
+        expect(response).to have_http_status(:unprocessable_entity)
         expect(AutomatoAgents::AgentVersion.count).to eq(0)
       end
 

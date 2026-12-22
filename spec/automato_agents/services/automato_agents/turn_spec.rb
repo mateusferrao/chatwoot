@@ -967,6 +967,17 @@ RSpec.describe AutomatoAgents::Turn do
       end
     end
 
+    it 'takes the failure path when the model call fails to be recorded, instead of answering' do
+      allow(AutomatoAgents::Usage::Recorder).to receive(:record!).and_raise(ActiveRecord::ActiveRecordError, 'ledger write failed')
+
+      deliver('Oi')
+      run_scheduled_turns
+
+      expect_failed_turn('ActiveRecord::ActiveRecordError')
+      expect(AutomatoAgents::Run.last.error_message).to eq('ledger write failed')
+      expect(completion_stub).to have_been_requested.once
+    end
+
     it 'asks the customer to write when the messages have no text (e.g. only an audio), without calling the model' do
       AutomatoAgents::AccountSetting.find_by!(account: account).update!(unsupported_input_message: 'Me escreve em texto, por favor?')
 
@@ -1550,16 +1561,16 @@ RSpec.describe AutomatoAgents::Turn do
       create(:automato_agents_agent_version, team: team, tools: { 'add_label' => { 'enabled' => true, 'labels' => %w[acesso pagamento] } })
     end
 
-    # A response of the model that calls aplicar_etiqueta with the given label. Each call has its
-    # own id: RubyLLM skips a call whose id already has a result.
-    def tool_call_response(label)
+    # A response of the model that calls aplicar_etiqueta (or the given tool name) with the given
+    # label. Each call has its own id: RubyLLM skips a call whose id already has a result.
+    def tool_call_response(label, name: 'aplicar_etiqueta')
       call_id = "call_#{SecureRandom.hex(4)}"
       body = response_body.deep_merge(
         choices: [{
           index: 0, finish_reason: 'tool_calls',
           message: {
             role: 'assistant', content: nil,
-            tool_calls: [{ id: call_id, type: 'function', function: { name: 'aplicar_etiqueta', arguments: { etiqueta: label }.to_json } }]
+            tool_calls: [{ id: call_id, type: 'function', function: { name: name, arguments: { etiqueta: label }.to_json } }]
           }
         }]
       )
@@ -1568,8 +1579,8 @@ RSpec.describe AutomatoAgents::Turn do
 
     def runner_max_turns
       max_turns = []
-      allow(AutomatoAgents::Llm::ContextRunner).to receive(:new).and_wrap_original do |new_runner, *arguments|
-        new_runner.call(*arguments).tap do |runner|
+      allow(AutomatoAgents::Llm::ContextRunner).to receive(:new).and_wrap_original do |new_runner, *arguments, **runner_options|
+        new_runner.call(*arguments, **runner_options).tap do |runner|
           allow(runner).to receive(:run).and_wrap_original do |run, *run_arguments, **options|
             max_turns << options[:max_turns]
             run.call(*run_arguments, **options)
@@ -1656,13 +1667,46 @@ RSpec.describe AutomatoAgents::Turn do
       expect(conversation.reload).to have_attributes(status: 'open', assignee_agent_bot_id: nil)
     end
 
-    it 'calls no tool and makes no more requests once the tool rounds deadline has passed, failing the turn' do
-      save_version_with_labels
-      stub_request(:post, completions_url).to_return do
-        # the first request answers just after the deadline (travel drops the fraction of a second)
-        travel((AutomatoAgents::Agents::Execution::TOOL_ROUNDS_DEADLINE + 1).seconds)
-        tool_call_response('acesso')
+    # a tool the model calls by a name not registered (as Gemini sometimes prefixes it) runs nothing,
+    # and RubyLLM would answer it with an error and make the next request all the same
+    %w[aplicar_etiqueta default_api:aplicar_etiqueta].each do |tool_name|
+      it "calls no tool and makes no more requests once the tool rounds deadline has passed, failing the turn (#{tool_name})" do
+        save_version_with_labels
+        stub_request(:post, completions_url).to_return do
+          # the request answers just after the deadline (travel drops the fraction of a second)
+          travel((AutomatoAgents::Agents::Execution::TOOL_ROUNDS_DEADLINE + 1).seconds)
+          tool_call_response('acesso', name: tool_name)
+        end
+
+        deliver('Não consigo acessar')
+        run_scheduled_turns
+
+        expect(a_list_of_requests.size).to eq(1)
+        expect(conversation.reload.label_list).to be_empty
+        run = AutomatoAgents::Run.sole
+        expect(run).to have_attributes(status: 'failed', error_class: 'AutomatoAgents::Agents::ToolRoundsDeadlineError')
+        expect(run.steps.map(&:kind)).to eq(%w[llm_call error])
+        expect(bot_replies.map(&:content)).to eq([fallback_message])
       end
+    end
+
+    it 'answers a tool name not registered with an error and goes on within the deadline' do
+      save_version_with_labels
+      stub_request(:post, completions_url).to_return(tool_call_response('acesso', name: 'default_api:aplicar_etiqueta'), json_response)
+
+      deliver('Não consigo acessar')
+      run_scheduled_turns
+
+      expect(a_list_of_requests.size).to eq(2)
+      expect(conversation.reload.label_list).to be_empty
+      expect(AutomatoAgents::Run.sole.steps.map(&:kind)).to eq(%w[llm_call llm_call message_sent])
+      expect(bot_replies.map(&:content)).to eq([agent_reply])
+    end
+
+    it 'calls no tool and makes no more requests once a model call failed to be recorded, failing the turn with that error' do
+      save_version_with_labels
+      stub_request(:post, completions_url).to_return(tool_call_response('acesso'), json_response)
+      allow(AutomatoAgents::Usage::Recorder).to receive(:record!).and_raise(ActiveRecord::ActiveRecordError, 'ledger write failed')
 
       deliver('Não consigo acessar')
       run_scheduled_turns
@@ -1670,9 +1714,8 @@ RSpec.describe AutomatoAgents::Turn do
       expect(a_list_of_requests.size).to eq(1)
       expect(conversation.reload.label_list).to be_empty
       run = AutomatoAgents::Run.sole
-      expect(run).to have_attributes(status: 'failed', error_class: 'AutomatoAgents::Tools::DeadlineExceededError')
-      expect(run.steps.map(&:kind)).to eq(%w[llm_call tool_call error])
-      expect(run.steps.second.output).to include('error' => 'AutomatoAgents::Tools::DeadlineExceededError')
+      expect(run).to have_attributes(status: 'failed', error_class: 'ActiveRecord::ActiveRecordError', error_message: 'ledger write failed')
+      expect(run.steps.map(&:kind)).to eq(['error'])
       expect(bot_replies.map(&:content)).to eq([fallback_message])
     end
 

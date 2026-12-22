@@ -17,10 +17,12 @@ class AutomatoAgents::AgentToolsField < Administrate::Field::Base
   end
 
   # posted: the permitted tools params (blank strings already nil). The form posts an empty label
-  # so that no label checked still posts the list.
+  # so that no label checked still posts the list. A tool posted in another shape (e.g. a list) is
+  # kept as posted, for the version validation to reject.
   def self.stored_value(posted)
     posted.to_h.slice(*AutomatoAgents::AgentTools::TOOLS).to_h do |tool, values|
-      values = values.to_h
+      next [tool, values] unless values.is_a?(Hash)
+
       [tool, { 'enabled' => values['enabled'] == '1', 'labels' => Array(values['labels']).compact_blank }]
     end
   end

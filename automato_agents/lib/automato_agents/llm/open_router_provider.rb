@@ -15,9 +15,10 @@ class AutomatoAgents::Llm::OpenRouterProvider
   #   (20 + 20) x 2 + 5 = 85 s per call. A turn makes the answer call and, when the conversation
   #   summary is updated (Conversations::Summarizer), a summary call first: ~170 s in the worst case.
   # - Tool rounds (Agents::Execution): an agent with tools makes up to MAX_TOOL_ROUNDS (2) more
-  #   answer calls, one after each response that calls a tool. No tool call runs once
-  #   TOOL_ROUNDS_DEADLINE (170 s) has passed since the run started (Tools::Base raises and the
-  #   turn fails), so the last of these calls starts before 170 s and ends by 170 + 85 = 255 s,
+  #   answer calls, one after each response that calls a tool. Once TOOL_ROUNDS_DEADLINE (170 s)
+  #   has passed since the run started, no tool call runs (whatever the tool name, an unknown one
+  #   too) and no request after the first starts: Agents::RoundGuard raises from the chat hooks and
+  #   the turn fails. So the last of these calls starts before 170 s and ends by 170 + 85 = 255 s,
   #   plus the milliseconds of the tool itself (database writes). The run starts right after the
   #   lock is taken, and the deadline uses the wall clock, like MEDIA_TIME_BUDGET. Without tools,
   #   nothing changes: one answer call.
