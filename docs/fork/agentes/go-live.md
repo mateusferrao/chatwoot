@@ -15,7 +15,7 @@ O Super Admin só existe em inglês. As telas usadas aqui:
 
 - [ ] Os serviços `chatwoot-rails`, `chatwoot-sidekiq` e `chatwoot-agents` estão na mesma imagem e saudáveis ([`deploy-easypanel.md`](../deploy-easypanel.md)).
 - [ ] `AUTOMATO_AGENTS_OPENROUTER_API_KEY` está nos três serviços. A chave é da Automato; o custo aparece em *AI costs*.
-- [ ] **Antes da segunda conta com base de conhecimento:** no banco, `ALTER DATABASE chatwoot SET hnsw.iterative_scan = relaxed_order;`. Sem isso, a busca por significado de uma equipe pode voltar com menos trechos quando o índice tiver trechos de várias equipes. Ver *Busca e uso nas respostas* no README do módulo. **Pendente:** precisa do OK do dono da infraestrutura.
+- [x] No banco, `ALTER DATABASE chatwoot SET hnsw.iterative_scan = relaxed_order;` (**aplicado em 22/12/2026**, com o `chatwoot-agents` reiniciado). Sem isso, a busca por significado de uma equipe pode voltar com menos trechos quando o índice tiver trechos de várias equipes. Numa instalação nova, rode antes da segunda conta com base de conhecimento. Ver *Busca e uso nas respostas* no README do módulo.
 
 ## 1. Conta e número
 
