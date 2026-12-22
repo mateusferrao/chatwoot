@@ -129,6 +129,8 @@ Escopo decidido pelo usuário em 15/12/2026:
 
 **Fase 2: agente que faz coisas**
 
+> **Plano detalhado e ordem atual:** [`plano-fase-2.md`](plano-fase-2.md). A ordem foi revista em 22/12/2026 para o caso da primeira cliente (filtro inicial da Bettina): ferramentas no turno, ações no Chatwoot e procedimento-formulário primeiro; a agenda (Clinicorp) depende de credenciais de teste.
+
 | # | Tam. | Fatia |
 |---|---|---|
 | 2.1 | G | Ferramentas HTTP: definição, autenticação, timeout, SSRF própria, credenciais criptografadas, modo simulado |

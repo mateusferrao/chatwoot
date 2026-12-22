@@ -56,6 +56,7 @@ Testes e lint do upstream continuam ativos: `run_foss_spec.yml` roda a suíte da
 | [`docs/fork/agentes/design.md`](docs/fork/agentes/design.md) | Design da equipe de agentes de IA |
 | [`docs/fork/agentes/plano-fase-0.md`](docs/fork/agentes/plano-fase-0.md) | Plano de implementação da Fase 0 (fundação) dos agentes |
 | [`docs/fork/agentes/plano-fase-1.md`](docs/fork/agentes/plano-fase-1.md) | Plano da Fase 1 (agente que atende bem) |
+| [`docs/fork/agentes/plano-fase-2.md`](docs/fork/agentes/plano-fase-2.md) | Plano da Fase 2 (agente que faz coisas) |
 | [`docs/fork/agentes/go-live.md`](docs/fork/agentes/go-live.md) | Roteiro para ligar o agente de IA numa conta (configuração, playground, ligar, primeiros dias, rollback) |
 | [`docs/fork/canais-futuros.md`](docs/fork/canais-futuros.md) | Instagram/Facebook, e-mail e widget (planejados, não ativos) |
 
