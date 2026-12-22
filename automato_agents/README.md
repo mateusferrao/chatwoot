@@ -284,7 +284,7 @@ A cada turno, depois de converter os anexos e antes de montar o agente, `Automat
 **Requisito de deploy: `hnsw.iterative_scan`** (responsável: ops da Automato, passo de banco, sem código)
 - **Por quê:** o índice HNSW devolve os ~40 vizinhos mais próximos da **tabela inteira** (`hnsw.ef_search`) e só depois filtra equipe e modelo. Com várias contas com base na mesma tabela, quando o planner escolhe o HNSW, uma equipe pequena recebe poucos candidatos por significado, sem nenhum aviso (o step só mostra `candidates.vector`). Medido com 8 mil trechos aleatórios: equipe com 25% da tabela → 7 a 16 dos 20 candidatos; equipe com 5% → às vezes o planner usa o índice de `team_id` e ordena tudo (exato, 2 ms), às vezes o HNSW (3 a 5 candidatos).
 - **O ajuste:** `ALTER DATABASE <banco do Chatwoot> SET hnsw.iterative_scan = relaxed_order;` (o índice continua varrendo até achar os 20 da equipe). Vale para as conexões abertas depois do comando (reinicie os serviços do Chatwoot). Exige **pgvector ≥ 0.8** (a imagem `pgvector/pgvector:pg16` atual tem; confira com `SELECT extversion FROM pg_extension WHERE extname = 'vector';`). Com `relaxed_order` o índice pode devolver vizinhos quase empatados fora de ordem; o `Knowledge::Search` reordena os candidatos pela similaridade antes do RRF.
-- **Como conferir:** numa conexão nova ao banco de produção, `SHOW hnsw.iterative_scan;` responde `relaxed_order`.
+- **Como conferir:** numa conexão nova ao banco de produção, `SHOW hnsw.iterative_scan;` responde `relaxed_order`. Em `crm.automato.pro`: aplicado e conferido em 22/12/2026.
 - **Quando:** antes da segunda conta com base de conhecimento.
 
 **Custo do full-text (risco aceito)**
