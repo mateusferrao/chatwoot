@@ -29,7 +29,7 @@ class AutomatoAgents::Tools::Base < Agents::Tool
   # The statuses of a call that did something: an action applied (or simulated), or a procedure
   # field recorded or its attempt counted. Any other (a refused, invalid, repeated or unknown call,
   # a value already there) did nothing new (Agents::RoundGuard).
-  EFFECT_STATUSES = %w[applied written saved updated set valid retry declined not_informed].freeze
+  EFFECT_STATUSES = %w[applied written saved updated set valid retry not_informed].freeze
 
   attr_reader :run
 
@@ -43,6 +43,12 @@ class AutomatoAgents::Tools::Base < Agents::Tool
     @simulated = simulated
     @config = config
     @by_procedure = by_procedure
+  end
+
+  # Builds the tool for a turn (Registry). customer_text: the Tools::CustomerText of the turn, for
+  # the tools that take only values the customer wrote (UpdateContact).
+  def self.build(**options)
+    new(**options.except(:customer_text))
   end
 
   # The name the model calls the tool by, in pt-BR like the rest of what it reads.

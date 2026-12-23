@@ -16,6 +16,8 @@ class AutomatoAgents::Chatwoot::ConversationHistory
   # switched on in an inbox with old conversations): only its latest messages are summarized.
   MAX_MESSAGES_TO_SUMMARIZE = 200
   HISTORY_ATTACHMENT_CHARS = 2_000
+  # The customer messages customer_contents reads, the latest ones.
+  CUSTOMER_CONTENTS_LIMIT = 50
 
   # answering_ids: the customer messages the turn answers. summarized_through: the last message
   # already in the summary (nil when there is no summary).
@@ -40,6 +42,14 @@ class AutomatoAgents::Chatwoot::ConversationHistory
       else { role: :assistant, content: text(message) }
       end
     end
+  end
+
+  # The content of the latest CUSTOMER_CONTENTS_LIMIT public customer messages of the conversation,
+  # also older than the history: what a value the agent writes must come from (Tools::CustomerText).
+  # One query, by the (conversation_id, account_id, message_type, created_at) index.
+  def customer_contents
+    @conversation.messages.where(account_id: @conversation.account_id, message_type: :incoming, private: false)
+                 .reorder(created_at: :desc).limit(CUSTOMER_CONTENTS_LIMIT).pluck(:content).compact
   end
 
   # The search text (Media::MessageText#search_text) of the latest customer message sent whole

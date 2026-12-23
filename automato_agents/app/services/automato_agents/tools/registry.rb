@@ -17,18 +17,15 @@ class AutomatoAgents::Tools::Registry
   PROCEDURE_TOOLS = { 'record_field' => AutomatoAgents::Tools::RecordField }.freeze
   HIDDEN_BY_PROCEDURE = %w[private_note].freeze
 
-  # version: whose tools are on, nil for a team without a version (no tools). conversation: nil in
-  # the playground, where simulated is true. procedure: the open Procedures::Progress of the turn,
-  # nil without one.
-  def self.for(version, run:, conversation:, simulated:, procedure: nil)
+  # version: whose tools are on, nil for a team without a version (no tools). run: of the turn,
+  # whose conversation the tools act on (none in the playground, where simulated is true).
+  # customer_text: the Tools::CustomerText of the turn. procedure: the open Procedures::Progress of
+  # the turn, nil without one.
+  def self.for(version, run:, simulated:, customer_text:, procedure: nil)
     config = AutomatoAgents::AgentTools.new(version&.tools)
-    tools = enabled_keys(config, procedure).map do |tool|
-      TOOLS.fetch(tool).new(run: run, conversation: conversation, simulated: simulated, config: config)
-    end
-    if procedure
-      tools << AutomatoAgents::Tools::RecordField.new(run: run, conversation: conversation, simulated: simulated, config: config,
-                                                      progress: procedure)
-    end
+    shared = { run: run, conversation: run.conversation, simulated: simulated, config: config, customer_text: customer_text }
+    tools = enabled_keys(config, procedure).map { |tool| TOOLS.fetch(tool).build(**shared) }
+    tools << AutomatoAgents::Tools::RecordField.new(**shared, progress: procedure) if procedure
     tools.select(&:available?)
   end
 

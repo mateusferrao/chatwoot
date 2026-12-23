@@ -1,11 +1,14 @@
 # Records the value the customer gave for a field of the form procedure of the version
 # (AutomatoAgents::Procedure), checked in code by the field type (Procedures::Progress#record). A
-# valid value is kept (a text over the field limit is cut there, and the model is told). An invalid
-# one counts an attempt, and so does a field the customer says they do not know or do not have
-# (NOT_INFORMED_VALUE, taken only once the customer was asked it): the model is told how many are
-# left, so it asks again; another refusal of the field in the turn counts nothing, and the model is
-# told to ask the customer first. Past the attempts of the field it is not informed and the procedure goes on. Each
-# answer tells the model what is still missing and the next suggested question, as its
+# valid value is kept (a text over the field limit is cut there, and the model is told). The model
+# records the customer's own words, whatever they are ("não sei" included): an invalid value counts
+# an attempt, and the model is told how many are left, so it asks again; another refusal of the
+# field in the turn counts nothing, and the model is told to ask the customer first. Past the
+# attempts of the field it is not informed and the procedure goes on. So a field is only left out
+# after max_attempts replies of the customer; a text field takes "não sei" as its text. An e-mail,
+# a phone number or a CPF the customer did not write in the conversation (Tools::CustomerText) is
+# not recorded and counts nothing (status not_in_conversation): the model is told not to make it
+# up. Each answer tells the model what is still missing and the next suggested question, as its
 # instructions were built before the call. The model may record several fields in one response
 # (parallel tool calls), e.g. all the ones of the first message.
 #
@@ -29,19 +32,17 @@ class AutomatoAgents::Tools::RecordField < AutomatoAgents::Tools::Base
 
   attr_reader :progress
 
-  # progress: the Procedures::Progress of the turn.
-  def initialize(progress:, **)
+  # progress: the Procedures::Progress of the turn. customer_text: the Tools::CustomerText of the turn.
+  def initialize(progress:, customer_text:, **)
     super(**)
     @progress = progress
+    @customer_text = customer_text
   end
 
-  # The field key in lowercase; NOT_INFORMED_VALUE in any of its spellings as itself.
+  # The field key in lowercase.
   def self.normalized_arguments(arguments)
     normalized = super
     normalized[FIELD] = normalized[FIELD].downcase if normalized[FIELD].is_a?(String)
-    if AutomatoAgents::Procedures::Progress.not_informed_value?(normalized[VALUE])
-      normalized[VALUE] = AutomatoAgents::Procedures::Progress::NOT_INFORMED_VALUE
-    end
     normalized
   end
 
@@ -68,7 +69,14 @@ class AutomatoAgents::Tools::RecordField < AutomatoAgents::Tools::Base
   private
 
   def call_tool(arguments)
-    outcome = @progress.record(arguments[FIELD.to_sym].to_s.strip.downcase, arguments[VALUE.to_sym])
+    key = arguments[FIELD.to_sym].to_s.strip.downcase
+    raw = arguments[VALUE.to_sym]
+    field = @progress.procedure.field(key)
+    outcome = if field && !@progress.done?(field) && !@customer_text.includes?(field.type, raw)
+                AutomatoAgents::Procedures::Progress::Outcome.new(status: 'not_in_conversation', field: field)
+              else
+                @progress.record(key, raw)
+              end
     Result.new(status: outcome.status, message: message(outcome), details: details(outcome))
   end
 
@@ -86,9 +94,9 @@ class AutomatoAgents::Tools::RecordField < AutomatoAgents::Tools::Base
     case outcome.status
     when 'unknown_field' then "Campo inexistente: nada foi registrado. Use um destes, escrito exatamente assim: #{field_keys}."
     when 'already_recorded' then "O campo \"#{outcome.field.key}\" já está registrado. #{next_step}"
-    when 'not_asked'
-      "O cliente ainda não foi perguntado sobre \"#{outcome.field.key}\": nada foi registrado. Pergunte ao cliente antes; " \
-      "use #{AutomatoAgents::Procedures::Progress::NOT_INFORMED_VALUE} só se ele disser que não sabe ou não quer informar."
+    when 'not_in_conversation'
+      "O cliente não escreveu esse valor de \"#{outcome.field.key}\" na conversa: nada foi registrado. Não invente; registre só " \
+      'o que o cliente escreveu, como ele escreveu, e, se ainda não tem o valor, pergunte ao cliente.'
     else "#{field_message(outcome)} #{next_step}"
     end
   end
@@ -100,10 +108,6 @@ class AutomatoAgents::Tools::RecordField < AutomatoAgents::Tools::Base
     when 'retry'
       "Valor inválido para \"#{key}\": #{outcome.reason}. Nada foi registrado (#{attempts_text(outcome)}). " \
       'Peça de novo ao cliente, com gentileza, sem falar em validação.'
-    when 'declined'
-      "O cliente não informou \"#{key}\": nada foi registrado (#{attempts_text(outcome)}). Pergunte de novo, com gentileza, " \
-      "dizendo por que precisa. Registre #{AutomatoAgents::Procedures::Progress::NOT_INFORMED_VALUE} de novo só se ele " \
-      'disser outra vez que não sabe ou não tem.'
     else "O campo \"#{key}\" ficou como não informado. Siga para o próximo, sem insistir."
     end
   end
@@ -140,8 +144,8 @@ class AutomatoAgents::Tools::RecordField < AutomatoAgents::Tools::Base
     hints = @progress.procedure.fields.map do |field|
       "- #{field.key} (#{field.label}): #{AutomatoAgents::Procedures::FieldValue.new(field).format_hint}"
     end
-    "O valor, como o cliente informou:\n#{hints.join("\n")}\n" \
-      "Use #{AutomatoAgents::Procedures::Progress::NOT_INFORMED_VALUE} só se o cliente, perguntado, disser que não sabe ou não tem o " \
-      'dado; se ele só não respondeu, pergunte de novo, sem registrar nada.'
+    'O que o cliente escreveu para o campo, com as palavras dele, mesmo que pareça errado ou que seja "não sei": ' \
+      "a plataforma confere.\n#{hints.join("\n")}\n" \
+      'Se o cliente não respondeu à pergunta, não registre nada e pergunte de novo.'
   end
 end

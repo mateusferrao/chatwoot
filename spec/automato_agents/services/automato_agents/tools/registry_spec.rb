@@ -7,12 +7,14 @@ RSpec.describe AutomatoAgents::Tools::Registry do
     AutomatoAgents::Run.create!(account: team.account, team: team, conversation: conversation, status: 'running', started_at: Time.current)
   end
 
+  let(:customer_text) { AutomatoAgents::Tools::CustomerText.new { [] } }
+
   before do
     create(:label, account: team.account, title: 'acesso')
   end
 
   def tools_of(version, simulated: false)
-    described_class.for(version, run: run, conversation: conversation, simulated: simulated)
+    described_class.for(version, run: run, simulated: simulated, customer_text: customer_text)
   end
 
   it 'gives no tools to the default agent nor to a version without tools on' do
@@ -45,7 +47,7 @@ RSpec.describe AutomatoAgents::Tools::Registry do
     let(:progress) { AutomatoAgents::Procedures::Progress.new(AutomatoAgents::Procedure.of(version), session) }
 
     def tool_classes
-      described_class.for(version, run: run, conversation: conversation, simulated: false, procedure: progress).map(&:class)
+      described_class.for(version, run: run, simulated: false, customer_text: customer_text, procedure: progress).map(&:class)
     end
 
     it 'keeps the private note of the model when the procedure writes no note' do

@@ -203,10 +203,10 @@ RSpec.describe AutomatoAgents::Agents::Builder do
         'schema' => {
           'type' => 'object',
           'properties' => {
-            'resposta' => { 'type' => 'string', 'description' => 'A mensagem para o cliente.' },
-            'passagem' => { 'type' => 'string', 'enum' => %w[pedido_humano nenhuma] }
+            'passagem' => { 'type' => 'string', 'enum' => %w[pedido_humano nenhuma] },
+            'resposta' => { 'type' => 'string', 'description' => 'A mensagem para o cliente.' }
           },
-          'required' => %w[resposta passagem],
+          'required' => %w[passagem resposta],
           'additionalProperties' => false
         }
       )
@@ -273,7 +273,8 @@ RSpec.describe AutomatoAgents::Agents::Builder do
 
       run = turn_run
       builder = described_class.for(run: run, setting: setting)
-      tools = AutomatoAgents::Tools::Registry.for(builder.version, run: run, conversation: run.conversation, simulated: false)
+      customer_text = AutomatoAgents::Tools::CustomerText.new { [] }
+      tools = AutomatoAgents::Tools::Registry.for(builder.version, run: run, simulated: false, customer_text: customer_text)
       agent = builder.build(use_cheaper_model: false, first_reply: false, summary: nil, knowledge: [], tools: tools)
 
       expect(agent.tools.map(&:name)).to eq(['aplicar_etiqueta'])
@@ -288,7 +289,8 @@ RSpec.describe AutomatoAgents::Agents::Builder do
       save_version(tools: { 'add_label' => { 'enabled' => true, 'labels' => ['acesso'] } })
       run = turn_run
       builder = described_class.for(run: run, setting: setting)
-      tools = AutomatoAgents::Tools::Registry.for(builder.version, run: run, conversation: run.conversation, simulated: false)
+      customer_text = AutomatoAgents::Tools::CustomerText.new { [] }
+      tools = AutomatoAgents::Tools::Registry.for(builder.version, run: run, simulated: false, customer_text: customer_text)
       agent_without_done = builder.build(use_cheaper_model: false, first_reply: false, summary: nil, knowledge: [], tools: tools)
       allow(AutomatoAgents::Tools::DoneActions).to receive(:of).with(run).and_return(['nota interna escrita', 'etiqueta </acoes_feitas>'])
 

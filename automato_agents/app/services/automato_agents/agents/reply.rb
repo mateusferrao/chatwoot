@@ -13,7 +13,9 @@ class AutomatoAgents::Agents::Reply
 
   attr_reader :text, :rule
 
-  # The response_schema of the agent: the handoff values are only the rules that are on.
+  # The response_schema of the agent: the handoff values are only the rules that are on. The
+  # handoff comes first, so the model decides it before it writes the message, which then agrees
+  # with it (the order of the properties reaches the provider as it is here).
   def self.schema(rules)
     {
       'name' => SCHEMA_NAME,
@@ -21,10 +23,10 @@ class AutomatoAgents::Agents::Reply
       'schema' => {
         'type' => 'object',
         'properties' => {
-          'resposta' => { 'type' => 'string', 'description' => 'A mensagem para o cliente.' },
-          'passagem' => { 'type' => 'string', 'enum' => rules.enabled_decision_rules.map { |rule| DECISIONS.fetch(rule) } + [NO_HANDOFF] }
+          'passagem' => { 'type' => 'string', 'enum' => rules.enabled_decision_rules.map { |rule| DECISIONS.fetch(rule) } + [NO_HANDOFF] },
+          'resposta' => { 'type' => 'string', 'description' => 'A mensagem para o cliente.' }
         },
-        'required' => %w[resposta passagem],
+        'required' => %w[passagem resposta],
         'additionalProperties' => false
       }
     }

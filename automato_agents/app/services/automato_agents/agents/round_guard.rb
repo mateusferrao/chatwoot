@@ -15,8 +15,8 @@
 # - once the model is in a loop (NoProgressSignal), no other tool round starts and the run goes to
 #   the final answer, so a model that repeats calls does not use up the rounds. A response does
 #   nothing new when none of its calls has a Tools::Base::EFFECT_STATUSES status (e.g. a note
-#   written again, a value already there, a field the customer was not asked recorded as not
-#   informed, a tool that does not exist). The loop is two such responses in a row, or one that
+#   written again, a value already there, a value the customer did not write, a tool that does
+#   not exist). The loop is two such responses in a row, or one that
 #   repeats a call (the same tool and normalized arguments) that already did nothing in the turn,
 #   or a refusal of a procedure field already refused in it. One response that does nothing new
 #   (e.g. a label already on the conversation) is followed by another round, where the model may do

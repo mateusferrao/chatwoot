@@ -47,7 +47,6 @@ RSpec.describe AutomatoAgents::Procedures::Progress do
   end
 
   it 'counts one attempt per field in a turn, whatever the refusals after the first' do
-    progress.next_field_asked!
     current = progress
     first = current.record('email', 'ana@gmail')
 
@@ -55,7 +54,7 @@ RSpec.describe AutomatoAgents::Procedures::Progress do
     expect(current.record('email', ' ana@gmail ')).to have_attributes(status: 'retry', attempts: 1, reason: first.reason, repeated: true)
     expect(current.record('email', 'ana@hotmail')).to have_attributes(status: 'retry', attempts: 1, repeated: true)
     expect(current.record('email', '')).to have_attributes(status: 'retry', attempts: 1, repeated: true)
-    expect(current.record('email', 'nao_informado')).to have_attributes(status: 'declined', attempts: 1, repeated: true)
+    expect(current.record('email', 'não sei')).to have_attributes(status: 'retry', attempts: 1, repeated: true)
     expect(progress.attempts(procedure.field('email'))).to eq(1)
     expect(current.record('email', 'ana@gmail.com').status).to eq('valid')
   end
@@ -67,53 +66,31 @@ RSpec.describe AutomatoAgents::Procedures::Progress do
     expect(current.record('motivo', 'outro')).to have_attributes(status: 'retry', attempts: 1, repeated: nil)
   end
 
-  it 'reads the spellings of nao_informado as it, never as the value of a field' do
-    session.update!(procedure_state: { 'key' => 'filtro', 'fields' => { 'produto' => { 'asked' => true } } })
-
-    ['Não informado', 'NÃO_INFORMADO', ' nao informado '].each do |raw|
-      expect(described_class.not_informed_value?(raw)).to be(true)
-    end
-    expect(described_class.not_informed_value?('não informou')).to be(false)
-    expect(progress.record('produto', 'não_informado')).to have_attributes(status: 'declined', attempts: 1)
-    expect(progress.value(procedure.field('produto'))).to be_nil
-  end
-
   it 'counts the same invalid value again in another turn' do
     progress.record('email', 'ana@gmail')
 
     expect(progress.record('email', 'ana@gmail')).to have_attributes(status: 'not_informed', attempts: 2)
   end
 
-  it 'counts an attempt for a field the customer was asked and did not give, and leaves it not informed at max_attempts' do
-    progress.next_field_asked!
+  # The customer's own words are recorded: "não sei" is an invalid e-mail, and the field is not
+  # informed only once its attempts run out, one per turn.
+  it 'leaves a field the customer does not know not informed only after its attempts' do
     current = progress
 
-    expect(current.record('email', 'nao_informado')).to have_attributes(status: 'declined', attempts: 1)
-    expect(current.record('email', 'Não informado')).to have_attributes(status: 'declined', attempts: 1, repeated: true)
-    expect(session.reload.procedure_state['fields']['email']).to eq('attempts' => 1, 'asked' => true)
+    expect(current.record('email', 'não sei')).to have_attributes(status: 'retry', attempts: 1)
+    expect(session.reload.procedure_state['fields']['email']).to eq('attempts' => 1)
     expect(current).not_to be_completing
 
     # in the next turn
-    expect(progress.record('email', 'nao_informado')).to have_attributes(status: 'not_informed', attempts: 2)
-    expect(session.reload.procedure_state['fields']['email']).to eq('status' => 'not_informed', 'attempts' => 2, 'asked' => true)
+    expect(progress.record('email', 'não lembro')).to have_attributes(status: 'not_informed', attempts: 2)
+    expect(session.reload.procedure_state['fields']['email']).to eq('status' => 'not_informed', 'attempts' => 2)
   end
 
-  it 'records nothing as not informed for a field the customer was not asked yet' do
+  it 'takes "não sei" as the text of a text field' do
     current = progress
-    outcome = current.record('email', 'NAO_INFORMADO')
 
-    expect(outcome).to have_attributes(status: 'not_asked', field: procedure.field('email'))
-    expect(current).not_to be_started
-    expect(session.reload.procedure_state).to eq({})
-  end
-
-  it 'marks the next field as asked, once, without starting the procedure' do
-    progress.next_field_asked!
-    progress.next_field_asked!
-
-    expect(session.reload.procedure_state).to eq('key' => 'filtro', 'fields' => { 'email' => { 'asked' => true } })
-    expect(progress).not_to be_started
-    expect(progress.asked?(procedure.field('motivo'))).to be(false)
+    expect(current.record('produto', 'não sei')).to have_attributes(status: 'valid')
+    expect(current.value(procedure.field('produto'))).to eq('não sei')
   end
 
   it 'keeps a text over the limit of its field cut there, without an attempt' do

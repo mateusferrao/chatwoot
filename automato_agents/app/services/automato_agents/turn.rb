@@ -137,15 +137,14 @@ class AutomatoAgents::Turn
     execution.output(agent, input.text, turn_context.history_entries)
   end
 
-  # The agent text, or the message of the handoff it chose, which asked the customer the next field
-  # of an open procedure; or, once every required field of the procedure is done, its actions and,
-  # while the team still serves the conversation, its handoff message, then it is completed.
+  # The agent text, or the message of the handoff it chose; or, once every required field of the
+  # procedure is done, its actions and, while the team still serves the conversation, its handoff
+  # message, then it is completed.
   def deliver(turn_context, output)
     procedure = turn_context.procedure
     return complete_procedure(turn_context, procedure) if procedure&.completing?
 
-    rule = turn_context.handoff.deliver(output) { |text| record_reply(send_text(text)) }
-    procedure&.next_field_asked! if rule.nil?
+    turn_context.handoff.deliver(output) { |text| record_reply(send_text(text)) }
   end
 
   def complete_procedure(turn_context, procedure)

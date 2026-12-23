@@ -13,6 +13,9 @@
 # (ContextRunner#final_answer; a tool call of its last response stopped by the deadline gets a
 # result saying so), recorded after a tool_rounds_limit step, so the actions never make the turn
 # fail; that request only starts before FINAL_ANSWER_DEADLINE, otherwise the run fails as before.
+# An answer that tells the customer the conversation went to a person while its handoff is
+# "nenhuma" (Agents::HandoffClaim) gets one more request like that, asking to agree the two, also
+# only before FINAL_ANSWER_DEADLINE (#coherent_handoff).
 # These bounds keep the turn within the conversation lock (see the time budget in
 # AutomatoAgents::Llm::OpenRouterProvider). The tool calls record their own tool_call steps,
 # between the llm_call steps.
@@ -61,6 +64,7 @@ class AutomatoAgents::Agents::Execution
     return if procedure_completing?(result.error)
 
     output = result.error ? final_answer(result.error, agent, input) : result.output
+    output = coherent_handoff(output, agent, input) if AutomatoAgents::Agents::HandoffClaim.claimed?(output)
     raise AutomatoAgents::Turn::BlankTextError, 'the agent returned no text' if output.blank?
 
     output
@@ -76,9 +80,33 @@ class AutomatoAgents::Agents::Execution
     raise error unless reason && Time.current - @run.started_at < FINAL_ANSWER_DEADLINE
 
     @run.add_step!(kind: 'tool_rounds_limit', name: 'final_answer', output: { reason: reason, max_tool_rounds: MAX_TOOL_ROUNDS })
+    request_without_tools(agent, input) { @runner.final_answer }
+  end
+
+  # The answer tells the customer the conversation went to a person, with no handoff: one more
+  # request, with no tool call allowed, asks the model to agree the two (HandoffClaim::CORRECTION),
+  # while FINAL_ANSWER_DEADLINE allows it. A second answer that still disagrees is kept, as is the
+  # first one when there is no time left, with a guardrail step telling so.
+  def coherent_handoff(output, agent, input)
+    if Time.current - @run.started_at >= FINAL_ANSWER_DEADLINE
+      @run.add_step!(kind: 'guardrail', name: 'handoff_claim_no_time', output: { resposta: output['resposta'] })
+      return output
+    end
+
+    @run.add_step!(kind: 'guardrail', name: 'handoff_claim', output: { resposta: output['resposta'] })
+    corrected = request_without_tools(agent, input) { @runner.follow_up(AutomatoAgents::Agents::HandoffClaim::CORRECTION) }
+    return corrected unless AutomatoAgents::Agents::HandoffClaim.claimed?(corrected)
+
+    @run.add_step!(kind: 'guardrail', name: 'handoff_claim_kept', output: { resposta: corrected['resposta'] })
+    corrected
+  end
+
+  # One more request on the chat of the run, made by the block, with no tool call allowed; its
+  # llm_call is recorded. Returns the answer parsed from JSON.
+  def request_without_tools(agent, input)
     @guard.final_answer!
     started_at = Time.current
-    response = @runner.final_answer
+    response = yield
     record_llm_call(input, agent.model, response, started_at)
     raise @guard.recording_error if @guard.recording_error
 
