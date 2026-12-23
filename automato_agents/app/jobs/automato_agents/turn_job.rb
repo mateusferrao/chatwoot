@@ -3,10 +3,10 @@ class AutomatoAgents::TurnJob < ApplicationJob
 
   # A turn converts the attachments it answers (media calls, bounded by Media::TurnInput), searches
   # the knowledge base (one embedding call and two queries) and makes its chat calls (the
-  # conversation summary, the answer and, for an agent with tools, the tool rounds bounded by
-  # Agents::Execution), all budgeted in AutomatoAgents::Llm::OpenRouterProvider (~261 s in the
-  # very worst case, with files on local disk). The lock outlives it: an expired lock would let
-  # the next turn answer the same messages again.
+  # conversation summary, the answer and, for an agent with tools, the tool rounds and the final
+  # answer bounded by Agents::Execution), all budgeted in AutomatoAgents::Llm::OpenRouterProvider
+  # (~285 s in the very worst case, with files on local disk). The lock outlives it: an expired
+  # lock would let the next turn answer the same messages again.
   LOCK_TIMEOUT = 300
   LOCK_RETRY_DELAY = 5.seconds
 

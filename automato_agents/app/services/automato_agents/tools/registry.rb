@@ -1,7 +1,10 @@
 # The tools of the module, by the key the version turns them on with (AgentTools), and the ones a
 # turn gives the agent: those on in its version with something to do (Base#available?), built for
 # the turn (AutomatoAgents::Tools::Base), plus the tool that records the fields of the form
-# procedure of the version while it is open (PROCEDURE_TOOLS, not turned on by AgentTools).
+# procedure of the version while it is open (PROCEDURE_TOOLS, not turned on by AgentTools). While
+# the procedure is open the model gets no private note tool (HIDDEN_BY_PROCEDURE): the completion
+# writes the note of the procedure (Procedures::Completion), so the turn that completes it writes
+# one note, not one of the model too.
 class AutomatoAgents::Tools::Registry
   TOOLS = {
     'add_label' => AutomatoAgents::Tools::AddLabel,
@@ -11,13 +14,15 @@ class AutomatoAgents::Tools::Registry
     'set_priority' => AutomatoAgents::Tools::SetPriority
   }.freeze
   PROCEDURE_TOOLS = { 'record_field' => AutomatoAgents::Tools::RecordField }.freeze
+  HIDDEN_BY_PROCEDURE = %w[private_note].freeze
 
   # version: whose tools are on, nil for a team without a version (no tools). conversation: nil in
   # the playground, where simulated is true. procedure: the open Procedures::Progress of the turn,
   # nil without one.
   def self.for(version, run:, conversation:, simulated:, procedure: nil)
     config = AutomatoAgents::AgentTools.new(version&.tools)
-    tools = config.enabled_tools.map do |tool|
+    keys = procedure ? config.enabled_tools - HIDDEN_BY_PROCEDURE : config.enabled_tools
+    tools = keys.map do |tool|
       TOOLS.fetch(tool).new(run: run, conversation: conversation, simulated: simulated, config: config)
     end
     if procedure

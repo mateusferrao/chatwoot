@@ -5,11 +5,13 @@
 #   starting with 9) digits, with or without +55 and punctuation; stored as +55DDDNUMBER;
 # - cpf: 11 digits whose two check digits match (punctuation allowed), not all the same digit;
 #   stored as 000.000.000-00;
-# - text: one line of up to the field max_chars;
+# - text: one line of up to the field max_chars; a longer one is cut there (ending in an ellipsis)
+#   and kept, marked truncated, so the customer is not asked again for a long message;
 # - choice: one of the options, by its value or its label (case and accents ignored); stored as
 #   the option value.
 class AutomatoAgents::Procedures::FieldValue
-  Result = Struct.new(:value, :error, keyword_init: true) do
+  # truncated: a text value cut at the field max_chars.
+  Result = Struct.new(:value, :error, :truncated, keyword_init: true) do
     def valid?
       error.nil?
     end
@@ -21,6 +23,7 @@ class AutomatoAgents::Procedures::FieldValue
   # Only digits and the usual phone punctuation.
   PHONE_CHARS = /\A[\d\s()+\-.]+\z/
   CPF_CHARS = /\A[\d\s.\-]+\z/
+  TRUNCATION_MARK = '…'.freeze
 
   def initialize(field)
     @field = field
@@ -100,9 +103,9 @@ class AutomatoAgents::Procedures::FieldValue
 
   def short_text(text)
     value = text.squish
-    return invalid("passa de #{@field.max_chars} caracteres (tem #{value.length})") if value.length > @field.max_chars
+    return valid(value) if value.length <= @field.max_chars
 
-    valid(value)
+    Result.new(value: value.truncate(@field.max_chars, omission: TRUNCATION_MARK), truncated: true)
   end
 
   def choice(text)

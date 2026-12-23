@@ -2,10 +2,15 @@
 # handoff, from the global RubyLLM configuration, which has no OpenRouter key. This runner
 # builds them from the given RubyLLM context instead, so each request carries the account key
 # and time budget. With a guard (Agents::RoundGuard), the chat calls it before each tool call and
-# each request, and an error it raises ends the run. Once a run used up its turns, #final_answer asks
-# the model, on the same chat, for one more response with no tool call allowed.
+# each request, and an error it raises ends the run. Once a run used up its turns or its time for
+# tool rounds, #final_answer asks the model, on the same chat, for one more response with no tool
+# call allowed.
 # spec/automato_agents/lib/automato_agents/llm/context_runner_spec.rb pins the ai-agents internals it relies on.
 class AutomatoAgents::Llm::ContextRunner < Agents::Runner
+  # The result of a tool call of the last response that did not run, as the guard stopped the run
+  # before it: the API refuses a tool call without a result.
+  SKIPPED_TOOL_RESULT = 'não executada: limite de tempo do turno'.freeze
+
   def initialize(llm_context, guard: nil)
     super()
     @llm_context = llm_context
@@ -14,14 +19,26 @@ class AutomatoAgents::Llm::ContextRunner < Agents::Runner
 
   # One more request on the chat of the last run (its history, tool calls and results included),
   # where no tool may be called (tool_choice none; RubyLLM's OpenRouter provider then leaves the
-  # tools out of the request), so the model answers with the response format of the agent.
+  # tools out of the request), so the model answers with the response format of the agent. The
+  # tool calls of the last response that did not run get SKIPPED_TOOL_RESULT first.
   # Returns the RubyLLM::Message of the response.
   def final_answer
+    answer_skipped_tool_calls
     @chat.with_tool_options(choice: :none)
     @chat.generate
   end
 
   private
+
+  def answer_skipped_tool_calls
+    response = @chat.messages.reverse.find { |message| message.role == :assistant }
+    return unless response&.tool_call?
+
+    answered = @chat.messages.filter_map { |message| message.tool_call_id if message.tool_result? }
+    response.tool_calls.except(*answered).each_key do |tool_call_id|
+      @chat.add_message(role: :tool, content: SKIPPED_TOOL_RESULT, tool_call_id: tool_call_id)
+    end
+  end
 
   def build_chat(agent)
     chat = @llm_context.chat(

@@ -14,7 +14,8 @@
 # - the tools of the version are simulated: each call is checked and recorded as a tool_call step
 #   with simulated: true, and nothing is applied (AutomatoAgents::Tools::Base);
 # - the form procedure of the version keeps its progress in the session (the test goes on as the
-#   conversation would); once completed, its actions are simulated and so is its handoff;
+#   conversation would); once its required fields are done, its actions are simulated and so is
+#   its handoff;
 # - on a failure the session gets the account fallback message, with nothing handed off.
 class AutomatoAgents::Playground::Turn
   CONTACT_NAME = 'Cliente de teste'.freeze
@@ -73,15 +74,20 @@ class AutomatoAgents::Playground::Turn
   end
 
   # input: the Media::TurnInput::Input of the messages.
+  # A procedure left completing by an earlier turn that stopped before is completed without the agent.
   def answer(messages, input)
+    procedure&.completing? ? complete_procedure : answer_with_agent(messages, input)
+    finish_run('succeeded')
+  end
+
+  def answer_with_agent(messages, input)
     # resolved before any request, so a missing key raises here
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     history = AutomatoAgents::Playground::History.new(@session, answering: messages, limit: @setting.history_messages_limit - messages.size)
     agent = builder.build(use_cheaper_model: false, first_reply: first_reply?, summary: nil, knowledge: knowledge(input, history), tools: tools)
     execution = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context, procedure: procedure)
     output = execution.output(agent, input.text, history.entries)
-    procedure&.completed_in_turn? ? complete_procedure : deliver(AutomatoAgents::HandoffDecision.new(output, builder.handoff_rules))
-    finish_run('succeeded')
+    procedure&.completing? ? complete_procedure : deliver(AutomatoAgents::HandoffDecision.new(output, builder.handoff_rules))
   end
 
   def knowledge(input, history)
@@ -100,10 +106,11 @@ class AutomatoAgents::Playground::Turn
     @procedure = AutomatoAgents::Procedures::Progress.open_for(@session.agent_version, @session)
   end
 
-  # The actions of the procedure completed in the turn, simulated, and its simulated handoff.
+  # The actions of the procedure whose required fields are done, simulated, and its simulated handoff.
   def complete_procedure
     AutomatoAgents::Procedures::Completion.new(run: @run, progress: procedure).apply!
     simulate_handoff(AutomatoAgents::Procedure::HANDOFF_RULE, procedure.procedure.handoff_message, procedure.procedure.handoff_destination)
+    procedure.complete!
   end
 
   def builder
@@ -121,6 +128,7 @@ class AutomatoAgents::Playground::Turn
 
     decision.messages.each { |text| reply(text) }
     @session.update!(unknown_answers_count: @session.unknown_answers_count + 1) if decision.unknown_answer?
+    procedure&.next_field_asked!
   end
 
   # The message the customer would get, the step of the real handoff (without applying the

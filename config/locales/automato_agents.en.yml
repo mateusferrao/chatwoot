@@ -325,7 +325,7 @@ en:
     step_kinds:
       llm_call: 'Model call'
       tool_call: 'Tool call'
-      tool_rounds_limit: 'Tool rounds limit reached: final answer without tools'
+      tool_rounds_limit: 'Tool rounds over (round or time limit): final answer without tools'
       handoff: 'Handoff'
       message_sent: 'Message sent'
       guardrail: 'Guardrail'
@@ -460,6 +460,7 @@ en:
         summary_without_value: '%{tool}: %{status}'
         simulated: '(simulated, nothing applied)'
         by_procedure: '(procedure completion)'
+        truncated: '(text cut at the field limit)'
         error: 'error (%{error})'
         statuses:
           applied: 'applied'
@@ -482,7 +483,7 @@ en:
           not_informed: 'not informed'
           unknown_field: 'no such field, nothing recorded'
           already_recorded: 'already recorded'
-          procedure_completed: 'procedure already completed, nothing recorded'
+          not_asked: 'field not asked yet, nothing recorded'
       active_version:
         none: 'Default agent (no saved version)'
         version: 'Version %{number}: %{name}'

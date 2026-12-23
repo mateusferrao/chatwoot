@@ -46,9 +46,55 @@ RSpec.describe AutomatoAgents::Procedures::Progress do
     expect(current.record('email', 'ana@exemplo.com').status).to eq('already_recorded')
   end
 
-  it 'leaves a field the customer does not know not informed at once' do
+  it 'counts one attempt for the same invalid value given again in the turn, with the same answer' do
+    current = progress
+    first = current.record('email', 'ana@gmail')
+    again = current.record('email', ' ana@gmail ')
+
+    expect(again).to eq(first)
+    expect(again).to have_attributes(status: 'retry', attempts: 1)
+    expect(current.record('email', 'ana@hotmail').status).to eq('not_informed')
+    expect(progress.attempts(procedure.field('email'))).to eq(2)
+  end
+
+  it 'counts the same invalid value again in another turn' do
+    progress.record('email', 'ana@gmail')
+
+    expect(progress.record('email', 'ana@gmail')).to have_attributes(status: 'not_informed', attempts: 2)
+  end
+
+  it 'leaves a field the customer was asked not informed at once, without an attempt' do
+    progress.next_field_asked!
+
     expect(progress.record('email', 'nao_informado').status).to eq('not_informed')
     expect(progress.attempts(procedure.field('email'))).to eq(0)
+    expect(session.reload.procedure_state['fields']['email']).to eq('status' => 'not_informed', 'asked' => true)
+  end
+
+  it 'records nothing as not informed for a field the customer was not asked yet' do
+    current = progress
+    outcome = current.record('email', 'NAO_INFORMADO')
+
+    expect(outcome).to have_attributes(status: 'not_asked', field: procedure.field('email'))
+    expect(current).not_to be_started
+    expect(session.reload.procedure_state).to eq({})
+  end
+
+  it 'marks the next field as asked, once, without starting the procedure' do
+    progress.next_field_asked!
+    progress.next_field_asked!
+
+    expect(session.reload.procedure_state).to eq('key' => 'filtro', 'fields' => { 'email' => { 'asked' => true } })
+    expect(progress).not_to be_started
+    expect(progress.asked?(procedure.field('motivo'))).to be(false)
+  end
+
+  it 'keeps a text over the limit of its field cut there, without an attempt' do
+    current = progress
+    outcome = current.record('produto', 'a' * 600)
+
+    expect(outcome).to have_attributes(status: 'valid', truncated: true)
+    expect(current.value(procedure.field('produto'))).to eq("#{'a' * 499}…")
   end
 
   it 'tells an unknown field apart' do
@@ -56,25 +102,20 @@ RSpec.describe AutomatoAgents::Procedures::Progress do
     expect(session.reload.procedure_state).to eq({})
   end
 
-  it 'completes once every required field is valid or not informed, without waiting for the optional ones' do
+  it 'is completing once every required field is done, still recording the optional ones, and completed only by complete!' do
     current = progress
     current.record('email', 'ana@exemplo.com')
-    expect(current).not_to be_completed
+    expect(current).not_to be_completing
     current.record('motivo', 'Acesso')
 
-    expect(current).to have_attributes(completed?: true, completed_in_turn?: true)
-    expect(current.pending_fields.map(&:key)).to eq(['produto'])
+    expect(current).to be_completing
+    expect(current.record('produto', 'Curso X').status).to eq('valid')
+    expect(session.reload.procedure_state).to include('status' => 'active')
+    expect(described_class.open_for(version, session)).to be_completing
+
+    current.complete!
     expect(session.reload.procedure_state).to include('status' => 'completed', 'completed_at' => be_present)
-  end
-
-  it 'records nothing more once completed, and is no longer open' do
-    current = progress
-    current.record('email', 'ana@exemplo.com')
-    current.record('motivo', 'Acesso')
-
-    expect(progress).not_to be_completed_in_turn
-    expect(progress.record('produto', 'Curso').status).to eq('procedure_completed')
-    expect(described_class.open_for(version, session.reload)).to be_nil
+    expect(described_class.open_for(version, session)).to be_nil
   end
 
   it 'reads the progress of another procedure key as not started' do

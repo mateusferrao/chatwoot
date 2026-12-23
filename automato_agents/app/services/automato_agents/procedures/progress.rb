@@ -5,21 +5,34 @@
 # (Procedures::Completion).
 #
 # The procedure starts when the agent records its first field (the start of the procedure only
-# guides the model, which asks the first question), and completes once every required field is
-# valid or not informed. A field the model gives an invalid value for counts an attempt; at
-# max_attempts it is not informed and the procedure goes on. Stored state:
-#   { "key" => procedure key, "status" => "active" | "completed", "started_at", "completed_at",
-#     "fields" => { field key => { "status" => "valid" | "not_informed" (absent while pending),
-#                                  "value" => normalized value (valid only), "attempts" => invalid attempts } } }
+# guides the model, which asks the first question). A field the model gives an invalid value for
+# counts an attempt, at most one per value in a turn (a model that repeats a refused call does not
+# use up the customer's attempts); at max_attempts it is not informed and the procedure goes on. A
+# field may be recorded as not informed (NOT_INFORMED_VALUE) only once the customer was asked it: a
+# reply of an earlier turn went out with it as the next question (#next_field_asked!).
+#
+# Once every required field is valid or not informed the procedure is completing (#completing?):
+# the fields of the same model response are still recorded (an optional one the customer gave with
+# the last required one goes into the note), then the run stops before its next request and the
+# code completes the turn. The state says completed only after the completion actions and the
+# handoff (#complete!), so a turn that stops in between (a deploy, a failure) leaves it completing,
+# and the next turn completes it, without the agent (the labels, the priority and the contact are
+# not changed twice; the note may be written again, which is better than losing the handoff).
+# Stored state:
+#   { "key" => procedure key, "status" => "active" | "completed" (absent until started), "started_at",
+#     "completed_at", "fields" => { field key => { "status" => "valid" | "not_informed" (absent while pending),
+#                                   "value" => normalized value (valid only), "attempts" => invalid attempts,
+#                                   "asked" => true once the customer was asked it } } }
 # The progress of another procedure (the version changed its key) is ignored and replaced.
 #
 # Concurrency: a turn runs under the lock of its conversation (TurnJob) or session
 # (Playground::TurnJob), and its tool calls run one after the other, so one progress at a time
 # writes the state.
 class AutomatoAgents::Procedures::Progress
-  # status: valid, retry (invalid, attempts left), not_informed, unknown_field, already_recorded
-  # or procedure_completed (the procedure was completed before the call).
-  Outcome = Struct.new(:status, :field, :attempts, :reason, keyword_init: true)
+  # status: valid, retry (invalid, attempts left), not_informed, not_asked (not informed before the
+  # customer was asked: nothing recorded), unknown_field or already_recorded. truncated: a text value
+  # cut at the field max_chars.
+  Outcome = Struct.new(:status, :field, :attempts, :reason, :truncated, keyword_init: true)
 
   # The value the model records for a field the customer does not know or does not want to give.
   NOT_INFORMED_VALUE = 'nao_informado'.freeze
@@ -43,6 +56,8 @@ class AutomatoAgents::Procedures::Progress
     @store = store
     stored = store.procedure_state.to_h
     @state = stored['key'] == procedure.key ? stored.deep_dup : {}
+    # The invalid values refused in this turn, by field key and value.
+    @refused = {}
   end
 
   def started?
@@ -53,21 +68,39 @@ class AutomatoAgents::Procedures::Progress
     @state['status'] == 'completed'
   end
 
-  # The procedure was completed by a field recorded in this turn: the code completes the turn.
-  def completed_in_turn?
-    @completed_in_turn == true
+  # Every required field is done, and the code completes the procedure (#complete! once done).
+  def completing?
+    !completed? && @procedure.required_fields.all? { |field| done?(field) }
   end
 
   # Checks the value of the model for a field and keeps the state. raw: the argument of the model.
   def record(key, raw)
     field = @procedure.field(key)
     return Outcome.new(status: 'unknown_field') if field.nil?
-    return Outcome.new(status: 'procedure_completed', field: field) if completed?
     return Outcome.new(status: 'already_recorded', field: field) if done?(field)
 
-    outcome = check(field, raw)
-    save
+    given = raw.to_s.strip
+    return @refused[[field.key, given]] if @refused.key?([field.key, given])
+
+    outcome = given.casecmp?(NOT_INFORMED_VALUE) ? not_informed(field) : check(field, raw)
+    save unless outcome.status == 'not_asked'
     outcome
+  end
+
+  # The reply of the turn went out with the next field as its question: the customer was asked it.
+  def next_field_asked!
+    field = next_field
+    return if field.nil? || asked?(field)
+
+    fields = @state['fields'].to_h.merge(field.key => field_state(field.key).merge('asked' => true))
+    @state = @state.merge('key' => @procedure.key, 'fields' => fields)
+    save
+  end
+
+  # The completion actions and the handoff are done.
+  def complete!
+    @state = @state.merge('status' => 'completed', 'completed_at' => Time.current.iso8601)
+    save
   end
 
   def done?(field)
@@ -85,6 +118,10 @@ class AutomatoAgents::Procedures::Progress
 
   def attempts(field)
     field_state(field.key)['attempts'].to_i
+  end
+
+  def asked?(field)
+    field_state(field.key)['asked'] == true
   end
 
   def valid_fields
@@ -107,38 +144,38 @@ class AutomatoAgents::Procedures::Progress
 
   private
 
+  # A field the customer was not asked yet is not skipped: nothing is recorded.
+  def not_informed(field)
+    return Outcome.new(status: 'not_asked', field: field) unless asked?(field)
+
+    finish(field, 'status' => 'not_informed')
+    Outcome.new(status: 'not_informed', field: field, attempts: attempts(field))
+  end
+
   def check(field, raw)
-    entry = field_state(field.key)
-    if raw.to_s.strip.casecmp?(NOT_INFORMED_VALUE)
-      outcome = Outcome.new(status: 'not_informed', field: field, attempts: entry['attempts'].to_i)
-      return finish(field, entry.merge('status' => 'not_informed'), outcome)
+    result = AutomatoAgents::Procedures::FieldValue.new(field).check(raw)
+    if result.valid?
+      finish(field, 'status' => 'valid', 'value' => result.value)
+      return Outcome.new(status: 'valid', field: field, truncated: result.truncated)
     end
 
-    result = AutomatoAgents::Procedures::FieldValue.new(field).check(raw)
-    return finish(field, entry.merge('status' => 'valid', 'value' => result.value), Outcome.new(status: 'valid', field: field)) if result.valid?
-
-    invalid_attempt(field, entry, result.error)
-  end
-
-  # One more invalid attempt: the field is not informed once they reach max_attempts.
-  def invalid_attempt(field, entry, reason)
-    attempts = entry['attempts'].to_i + 1
-    exhausted = attempts >= field.max_attempts
-    entry = entry.merge('attempts' => attempts)
-    entry['status'] = 'not_informed' if exhausted
-    finish(field, entry, Outcome.new(status: exhausted ? 'not_informed' : 'retry', field: field, attempts: attempts, reason: reason))
-  end
-
-  def finish(field, entry, outcome)
-    fields = @state['fields'].to_h.merge(field.key => entry)
-    @state = { 'key' => @procedure.key, 'status' => 'active', 'started_at' => @state['started_at'] || Time.current.iso8601, 'fields' => fields }
-    complete if @procedure.required_fields.all? { |required| done?(required) }
+    outcome = invalid_attempt(field, result.error)
+    @refused[[field.key, raw.to_s.strip]] = outcome if outcome.status == 'retry'
     outcome
   end
 
-  def complete
-    @state = @state.merge('status' => 'completed', 'completed_at' => Time.current.iso8601)
-    @completed_in_turn = true
+  # One more invalid attempt: the field is not informed once they reach max_attempts.
+  def invalid_attempt(field, reason)
+    count = attempts(field) + 1
+    exhausted = count >= field.max_attempts
+    finish(field, exhausted ? { 'attempts' => count, 'status' => 'not_informed' } : { 'attempts' => count })
+    Outcome.new(status: exhausted ? 'not_informed' : 'retry', field: field, attempts: count, reason: reason)
+  end
+
+  def finish(field, changes)
+    fields = @state['fields'].to_h.merge(field.key => field_state(field.key).merge(changes))
+    @state = @state.merge('key' => @procedure.key, 'status' => 'active', 'started_at' => @state['started_at'] || Time.current.iso8601,
+                          'fields' => fields)
   end
 
   def save

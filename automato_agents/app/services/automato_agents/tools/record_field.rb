@@ -8,9 +8,10 @@
 #
 # In the playground the call is simulated like the other tools (nothing in the CRM), but the
 # progress of the session is kept, so the test goes on as the conversation would. Once every
-# required field is done the procedure is completed: the round guard stops the run before another
-# request (Agents::RoundGuard) and the code completes the turn (Procedures::Completion and the
-# procedure handoff). Offered only while the procedure of the version is open.
+# required field is done the procedure is completing: the other calls of the same response are
+# still recorded, then the round guard stops the run before another request (Agents::RoundGuard)
+# and the code completes the turn (Procedures::Completion and the procedure handoff). Offered only
+# while the procedure of the version is open.
 #
 # The values (an e-mail, a CPF) are in the tool_call step input, like the arguments of the other
 # tools.
@@ -19,6 +20,8 @@ class AutomatoAgents::Tools::RecordField < AutomatoAgents::Tools::Base
   FIELD = 'campo'.freeze
   VALUE = 'valor'.freeze
   DESCRIPTION = 'Registra o valor que o cliente informou para um campo do procedimento. O valor é conferido pela plataforma.'.freeze
+  COMPLETED_MESSAGE = 'Todos os campos obrigatórios foram registrados: a plataforma conclui o atendimento agora. ' \
+                      'Não chame mais ferramentas.'.freeze
   INSTRUCTION = "- #{NAME}: registre cada campo do procedimento assim que o cliente o informar (veja a seção Procedimento).".freeze
 
   attr_reader :progress
@@ -58,17 +61,18 @@ class AutomatoAgents::Tools::RecordField < AutomatoAgents::Tools::Base
       details[:attempts] = outcome.attempts
       details[:max_attempts] = outcome.field.max_attempts
     end
-    details[:completed] = true if @progress.completed_in_turn?
+    details[:truncated] = true if outcome.truncated
+    details[:completed] = true if @progress.completing?
     Result.new(status: outcome.status, message: message(outcome), details: details.compact)
   end
 
   def message(outcome)
-    return completed_message if @progress.completed_in_turn?
-
     case outcome.status
     when 'unknown_field' then "Campo inexistente: nada foi registrado. Use um destes, escrito exatamente assim: #{field_keys}."
     when 'already_recorded' then "O campo \"#{outcome.field.key}\" já está registrado. #{next_step}"
-    when 'procedure_completed' then 'O procedimento já foi concluído: nada foi registrado.'
+    when 'not_asked'
+      "O cliente ainda não foi perguntado sobre \"#{outcome.field.key}\": nada foi registrado. Pergunte ao cliente antes; " \
+      "use #{AutomatoAgents::Procedures::Progress::NOT_INFORMED_VALUE} só se ele disser que não sabe ou não quer informar."
     else "#{field_message(outcome)} #{next_step}"
     end
   end
@@ -76,7 +80,7 @@ class AutomatoAgents::Tools::RecordField < AutomatoAgents::Tools::Base
   def field_message(outcome)
     key = outcome.field.key
     case outcome.status
-    when 'valid' then "Campo \"#{key}\" registrado."
+    when 'valid' then outcome.truncated ? truncated_message(outcome.field) : "Campo \"#{key}\" registrado."
     when 'retry'
       "Valor inválido para \"#{key}\": #{outcome.reason}. Nada foi registrado (tentativa #{outcome.attempts} de " \
       "#{outcome.field.max_attempts}). Peça de novo ao cliente, com gentileza, sem falar em validação."
@@ -84,14 +88,16 @@ class AutomatoAgents::Tools::RecordField < AutomatoAgents::Tools::Base
     end
   end
 
-  def completed_message
-    'Todos os campos foram registrados: a plataforma conclui o atendimento agora. Não chame mais ferramentas.'
+  def truncated_message(field)
+    "Campo \"#{field.key}\" registrado, resumido: o texto passava de #{field.max_chars} caracteres e foi cortado nesse limite. " \
+      'Não peça de novo ao cliente.'
   end
 
   # What is missing now and the question to ask next.
   def next_step
+    return COMPLETED_MESSAGE if @progress.completing?
+
     field = @progress.next_field
-    return 'Os campos obrigatórios já foram registrados.' if field.nil?
 
     missing = @progress.pending_fields.select(&:required?).map(&:key).join(', ')
     "Faltam: #{missing}. Próxima pergunta sugerida: \"#{field.question}\""

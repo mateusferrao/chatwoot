@@ -325,7 +325,7 @@ pt_BR:
     step_kinds:
       llm_call: 'Chamada ao modelo'
       tool_call: 'Ferramenta'
-      tool_rounds_limit: 'Limite de rodadas de ferramenta atingido: resposta final sem ferramentas'
+      tool_rounds_limit: 'Fim das rodadas de ferramenta (limite de rodadas ou de tempo): resposta final sem ferramentas'
       handoff: 'Passagem para humano'
       message_sent: 'Mensagem enviada'
       guardrail: 'Guardrail'
@@ -460,6 +460,7 @@ pt_BR:
         summary_without_value: '%{tool}: %{status}'
         simulated: '(simulada, nada aplicado)'
         by_procedure: '(conclusão do procedimento)'
+        truncated: '(texto cortado no limite do campo)'
         error: 'erro (%{error})'
         statuses:
           applied: 'aplicada'
@@ -482,7 +483,7 @@ pt_BR:
           not_informed: 'não informado'
           unknown_field: 'campo inexistente, nada registrado'
           already_recorded: 'já registrado'
-          procedure_completed: 'procedimento já concluído, nada registrado'
+          not_asked: 'campo ainda não perguntado, nada registrado'
       active_version:
         none: 'Agente padrão (nenhuma versão salva)'
         version: 'Versão %{number}: %{name}'

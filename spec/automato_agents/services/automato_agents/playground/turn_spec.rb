@@ -449,7 +449,8 @@ RSpec.describe AutomatoAgents::Playground::Turn do
 
     it 'keeps the progress in the session from turn to turn, touching nothing in the CRM' do
       email = { 'status' => 'valid', 'value' => 'ana@exemplo.com' }
-      expect(session.reload.procedure_state).to include('status' => 'active', 'fields' => { 'email' => email })
+      # the reply asked the next field, as in a conversation
+      expect(session.reload.procedure_state).to include('status' => 'active', 'fields' => { 'email' => email, 'motivo' => { 'asked' => true } })
 
       customer_writes('Quero cancelar, comprei o curso errado e quero o reembolso.')
       expect { run_turn }.not_to(change { [ActsAsTaggableOn::Tagging.count, Message.count, Contact.count, Conversation.count] })

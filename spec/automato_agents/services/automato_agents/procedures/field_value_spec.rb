@@ -66,9 +66,13 @@ RSpec.describe AutomatoAgents::Procedures::FieldValue do
       expect(check('text', "  Não consigo\n entrar  ", max_chars: 20)).to have_attributes(valid?: true, value: 'Não consigo entrar')
     end
 
-    it 'refuses a text over the limit (500 by default) and a blank one' do
-      expect(check('text', 'a' * 21, max_chars: 20).error).to include('passa de 20 caracteres')
-      expect(check('text', 'a' * 501)).not_to be_valid
+    it 'cuts a text over the limit (500 by default) there, ending in an ellipsis, and marks it truncated' do
+      expect(check('text', 'a' * 21, max_chars: 20)).to have_attributes(valid?: true, value: "#{'a' * 19}…", truncated: true)
+      expect(check('text', 'a' * 501).value.length).to eq(500)
+      expect(check('text', 'a' * 20, max_chars: 20)).to have_attributes(value: 'a' * 20, truncated: nil)
+    end
+
+    it 'refuses a blank text' do
       expect(check('text', '   ')).not_to be_valid
     end
   end

@@ -18,14 +18,19 @@ class AutomatoAgents::Handoff
   # (the agent text as Chatwoot::ReplyText sends it, which may be several),
   # which the caller sends and records: the agent text, or the rule message when the reply hands
   # the conversation off. A handoff that is not due yet (an unknown answer before the `after`-th)
-  # sends the agent text and is counted (AutomatoAgents::HandoffDecision).
+  # sends the agent text and is counted (AutomatoAgents::HandoffDecision). Returns the rule of the
+  # handoff, nil when the agent text was sent.
   def deliver(output, &)
     decision = AutomatoAgents::HandoffDecision.new(output, @rules)
     rule = decision.due_rule { state.unknown_answers_count }
-    return hand_off(rule, @rules.message(rule), @rules.destination(rule), &) if rule
+    if rule
+      hand_off(rule, @rules.message(rule), @rules.destination(rule), &)
+      return rule
+    end
 
     decision.messages.each(&)
     state.update!(unknown_answers_count: state.unknown_answers_count + 1) if decision.unknown_answer?
+    nil
   end
 
   # The procedure (AutomatoAgents::Procedure) completed in the turn: yields its handoff message (or

@@ -157,7 +157,10 @@ RSpec.describe AutomatoAgents::Turn do
     expect(chat_messages(requests[1]).last.last).to include('Nada foi registrado (tentativa 1 de 2)')
     expect(chat_messages(requests[3]).last.last).to include('ficou como não informado', 'Faltam: motivo, resumo')
     expect(instructions(requests[2])).to include("Em andamento.\nFaltam, na ordem:\n- email (E-mail de compra)")
-    expect(procedure_state['fields']).to eq('email' => { 'status' => 'not_informed', 'attempts' => 2 })
+    # each reply asked the next field
+    expect(procedure_state['fields']).to eq(
+      'email' => { 'status' => 'not_informed', 'attempts' => 2, 'asked' => true }, 'motivo' => { 'asked' => true }
+    )
     expect(bot_replies).to eq(['Acho que faltou uma parte do e-mail. Pode mandar de novo?', 'Tudo bem! Qual é o motivo do seu contato?'])
     expect(conversation.reload.status).to eq('pending')
   end
@@ -179,7 +182,7 @@ RSpec.describe AutomatoAgents::Turn do
     expect(instructions(requests[2])).to include("Já registrados:\n- email (E-mail de compra): ana@exemplo.com")
     expect(instructions(requests[3])).to include("Já registrados:\n- email (E-mail de compra): ana@exemplo.com")
     expect(procedure_state).to include('status' => 'active')
-    expect(procedure_state['fields'].transform_values { |field| field['value'] }).to eq('email' => 'ana@exemplo.com', 'motivo' => 'acesso')
+    expect(procedure_state['fields'].transform_values { |field| field['value'] }.compact).to eq('email' => 'ana@exemplo.com', 'motivo' => 'acesso')
     expect(AutomatoAgents::Run.order(:id).map(&:status)).to eq(%w[succeeded succeeded succeeded])
   end
 
@@ -198,7 +201,168 @@ RSpec.describe AutomatoAgents::Turn do
     expect(bot_replies.last).to eq(AutomatoAgents::HandoffRules::DEFAULT_HUMAN_REQUEST_MESSAGE)
     expect(conversation.reload).to have_attributes(status: 'open', label_list: [], priority: nil)
     expect(conversation.messages.where(private: true)).to be_empty
-    expect(procedure_state).to include('status' => 'active', 'fields' => { 'email' => { 'status' => 'valid', 'value' => 'ana@exemplo.com' } })
+    # the reply of the first turn asked the motivo; the handoff asked nothing
+    expect(procedure_state).to include(
+      'status' => 'active', 'fields' => { 'email' => { 'status' => 'valid', 'value' => 'ana@exemplo.com' }, 'motivo' => { 'asked' => true } }
+    )
+  end
+
+  it 'records an optional field given in the same response as the last required one, which goes into the note' do
+    stub_request(:post, completions_url).to_return(
+      record('email' => 'ana@exemplo.com', 'motivo' => 'acesso', 'resumo' => 'Não consegue acessar o curso.', 'produto' => 'Curso X')
+    )
+
+    deliver('ana@exemplo.com, não consigo acessar o Curso X')
+    run_scheduled_turns
+
+    expect(requests.size).to eq(1)
+    expect(tool_summaries(AutomatoAgents::Run.sole).first(4)).to eq(
+      ['Field "email": valid', 'Field "motivo": valid', 'Field "resumo": valid', 'Field "produto": valid']
+    )
+    expect(conversation.messages.where(private: true).sole.content).to include('Produto: Curso X')
+    expect(procedure_state).to include('status' => 'completed')
+  end
+
+  it 'counts one attempt for an invalid value the model records again in the turn, answering it the same' do
+    stub_request(:post, completions_url).to_return(
+      record('email' => 'ana@gmail'), record('email' => 'ana@gmail'), answer('Acho que faltou uma parte do e-mail. Pode mandar de novo?'),
+      record('email' => 'ana@gmail.com'), answer('Obrigada! Qual é o motivo do seu contato?')
+    )
+
+    deliver('meu email é ana@gmail')
+    run_scheduled_turns
+    deliver('ana@gmail.com')
+    run_scheduled_turns
+
+    first_run, second_run = AutomatoAgents::Run.order(:id).to_a
+    expect(tool_summaries(first_run)).to eq(['Field "email": invalid (1/2)', 'Field "email": invalid (1/2)'])
+    expect(chat_messages(requests[2]).last).to eq(chat_messages(requests[1]).last)
+    expect(tool_summaries(second_run)).to eq(['Field "email": valid'])
+    expect(procedure_state['fields']['email']).to include('status' => 'valid', 'value' => 'ana@gmail.com', 'attempts' => 1)
+  end
+
+  it 'records no field as not informed before the customer was asked it, so a greeting completes nothing' do
+    stub_request(:post, completions_url).to_return(
+      record('email' => 'nao_informado', 'motivo' => 'nao_informado', 'resumo' => 'nao_informado'),
+      answer('Olá! Qual é o e-mail que você usou na compra?'),
+      record('email' => 'nao_informado'), answer('Tudo bem! Qual é o motivo do seu contato?')
+    )
+
+    deliver('Oi')
+    run_scheduled_turns
+
+    first_run = AutomatoAgents::Run.sole
+    expect(tool_summaries(first_run)).to eq(%w[email motivo resumo].map { |key| "Field \"#{key}\": field not asked yet, nothing recorded" })
+    expect(chat_messages(requests[1]).last.last).to include('Pergunte ao cliente antes')
+    expect(first_run.steps.map(&:kind)).to eq(%w[llm_call] + (%w[tool_call] * 3) + %w[llm_call message_sent])
+    expect(conversation.reload).to have_attributes(status: 'pending', label_list: [])
+    expect(procedure_state).to eq('key' => 'filtro_inicial', 'fields' => { 'email' => { 'asked' => true } })
+
+    # asked in the reply, the e-mail may now be not informed
+    deliver('Não lembro qual e-mail usei')
+    run_scheduled_turns
+
+    expect(tool_summaries(AutomatoAgents::Run.order(:id).last)).to eq(['Field "email": not informed'])
+    expect(bot_replies).to eq(['Olá! Qual é o e-mail que você usou na compra?', 'Tudo bem! Qual é o motivo do seu contato?'])
+  end
+
+  it 'keeps a summary over the limit of its field cut there, without asking the customer again, and tells the model' do
+    long_summary = "Não consigo acessar o curso desde ontem #{'e já tentei de tudo ' * 20}".strip
+    stub_request(:post, completions_url).to_return(record('resumo' => long_summary), answer('Entendi! Qual é o e-mail que você usou na compra?'))
+
+    deliver(long_summary)
+    run_scheduled_turns
+
+    expect(tool_summaries(AutomatoAgents::Run.sole)).to eq(['Field "resumo": valid (text cut at the field limit)'])
+    expect(chat_messages(requests[1]).last.last).to include('passava de 300 caracteres e foi cortado nesse limite')
+    stored = procedure_state.dig('fields', 'resumo', 'value')
+    expect(stored).to eq("#{long_summary.squish.first(299)}…")
+  end
+
+  it 'completes the procedure when its last field was recorded on the last tool round, with no final answer' do
+    unknown_fields = Array.new(AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS) { record('cpf' => '123') }
+    last_round = record('email' => 'ana@exemplo.com', 'motivo' => 'acesso', 'resumo' => 'Sem acesso.')
+    stub_request(:post, completions_url).to_return(*unknown_fields, last_round)
+
+    deliver('ana@exemplo.com, não consigo acessar')
+    run_scheduled_turns
+
+    expect(requests.size).to eq(1 + AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS)
+    run = AutomatoAgents::Run.sole
+    expect(run).to have_attributes(status: 'succeeded', error_class: nil)
+    expect(run.steps.where(kind: 'tool_rounds_limit')).to be_empty
+    expect(run.steps.find_by!(kind: 'handoff').name).to eq('procedure_completed')
+    expect(bot_replies).to eq([forward_message])
+    expect(procedure_state).to include('status' => 'completed')
+  end
+
+  it 'completes the procedure when the tool rounds deadline passed after the call that completed it' do
+    stub_request(:post, completions_url).to_return(
+      record('email' => 'ana@exemplo.com', 'motivo' => 'acesso', 'resumo' => 'Sem acesso.', 'produto' => 'Curso X')
+    )
+    calls = 0
+    # the third call ends past the deadline, so the fourth one does not run
+    allow(AutomatoAgents::Tools::Registry).to receive(:for).and_wrap_original do |registry_for, *arguments, **options|
+      registry_for.call(*arguments, **options).each do |tool|
+        allow(tool).to receive(:perform).and_wrap_original do |perform, *perform_arguments, **perform_options|
+          calls += 1
+          perform.call(*perform_arguments, **perform_options).tap do
+            travel((AutomatoAgents::Agents::Execution::TOOL_ROUNDS_DEADLINE + 1).seconds) if calls == 3
+          end
+        end
+      end
+    end
+
+    deliver('ana@exemplo.com, não consigo acessar o Curso X')
+    run_scheduled_turns
+
+    expect(requests.size).to eq(1)
+    run = AutomatoAgents::Run.sole
+    expect(run).to have_attributes(status: 'succeeded', error_class: nil)
+    expect(tool_summaries(run).first(4)).to eq(
+      ['Field "email": valid', 'Field "motivo": valid', 'Field "resumo": valid', 'Apply label "acesso": applied (procedure completion)']
+    )
+    expect(run.steps.where(kind: 'tool_rounds_limit')).to be_empty
+    expect(bot_replies).to eq([forward_message])
+    expect(procedure_state).to include('status' => 'completed')
+  end
+
+  it 'completes on the job delivered again a procedure whose turn stopped before its actions, without the agent' do
+    stub_request(:post, completions_url).to_return(record('email' => 'ana@exemplo.com', 'motivo' => 'acesso', 'resumo' => 'Sem acesso.'))
+    # a deploy stops the worker right after the last field
+    allow(AutomatoAgents::Procedures::Completion).to receive(:new).and_raise(Sidekiq::Shutdown)
+
+    deliver('ana@exemplo.com, não consigo acessar')
+    expect { run_scheduled_turns }.to raise_error(Sidekiq::Shutdown)
+    expect(procedure_state).to include('status' => 'active', 'fields' => include('email', 'motivo', 'resumo'))
+
+    allow(AutomatoAgents::Procedures::Completion).to receive(:new).and_call_original
+    with_modified_env(AUTOMATO_AGENTS_OPENROUTER_API_KEY: 'test-key') { described_class.new(conversation.reload).perform }
+
+    expect(AutomatoAgents::Run.order(:id).map { |run| [run.status, run.error_class] }).to eq([%w[failed Sidekiq::Shutdown], ['succeeded', nil]])
+    # no model call: the steps of the completion only
+    expect(AutomatoAgents::Run.order(:id).last.steps.map(&:kind)).to eq((%w[tool_call] * 3) + %w[message_sent handoff])
+    expect(conversation.reload).to have_attributes(label_list: ['acesso'], status: 'open', team_id: chatwoot_team.id)
+    expect(bot_replies).to eq([forward_message])
+    expect(procedure_state).to include('status' => 'completed')
+  end
+
+  context 'with the private note on in the version' do
+    let(:version) { create(:automato_agents_agent_version, team: team, procedures: procedures, tools: { 'private_note' => { 'enabled' => true } }) }
+
+    it 'gives the model no note tool while the procedure is open, only after it is completed' do
+      stub_request(:post, completions_url).to_return(answer('Olá! Qual é o e-mail que você usou na compra?'), answer('Oi!'))
+
+      deliver('Oi')
+      run_scheduled_turns
+      AutomatoAgents::ConversationState.for(conversation).update!(procedure_state: { 'key' => 'filtro_inicial', 'status' => 'completed' })
+      deliver('Oi de novo')
+      run_scheduled_turns
+
+      tool_names = requests.map { |request| JSON.parse(request.body)['tools'].map { |tool| tool.dig('function', 'name') } }
+      expect(tool_names).to eq([['registrar_campo'], ['escrever_nota_interna']])
+      expect(instructions(requests.first)).not_to include(AutomatoAgents::Tools::PrivateNote::INSTRUCTION)
+    end
   end
 
   it 'gives no procedure tool nor block once the procedure is completed in the conversation' do

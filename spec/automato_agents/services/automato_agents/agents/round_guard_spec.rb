@@ -44,11 +44,22 @@ RSpec.describe AutomatoAgents::Agents::RoundGuard do
     expect { guard.before_request! }.to raise_error(first)
   end
 
-  it 'stops the request after the procedure was completed in the turn, so the code completes it' do
-    procedure = instance_double(AutomatoAgents::Procedures::Progress, completed_in_turn?: false)
+  it 'lets the final answer start until its own deadline, after the tool rounds deadline' do
+    final_deadline = AutomatoAgents::Agents::Execution::FINAL_ANSWER_DEADLINE
+    guard.before_request!
+    travel_to(run.started_at + deadline)
+    guard.final_answer!
+
+    expect { guard.before_request! }.not_to raise_error
+    travel_to(run.started_at + final_deadline)
+    expect { guard.before_request! }.to raise_error(AutomatoAgents::Agents::ToolRoundsDeadlineError)
+  end
+
+  it 'stops the request after the calls that completed the procedure, so the code completes it' do
+    procedure = instance_double(AutomatoAgents::Procedures::Progress, completing?: false)
     guard = described_class.new(run, procedure: procedure)
     guard.before_request!
-    allow(procedure).to receive(:completed_in_turn?).and_return(true)
+    allow(procedure).to receive(:completing?).and_return(true)
 
     expect { guard.before_tool_call! }.not_to raise_error
     expect { guard.before_request! }.to raise_error(AutomatoAgents::Agents::ProcedureCompletedSignal)

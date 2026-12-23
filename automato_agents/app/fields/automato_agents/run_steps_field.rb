@@ -2,6 +2,9 @@ require 'administrate/field/base'
 
 # The steps of an agent turn, in order, with what each one received and returned.
 class AutomatoAgents::RunStepsField < Administrate::Field::Base
+  # The marks of a tool_call step output, by the text that tells them.
+  MARKS = { 'truncated' => 'truncated', 'procedure' => 'by_procedure', 'simulated' => 'simulated' }.freeze
+
   def self.searchable?
     false
   end
@@ -16,8 +19,8 @@ class AutomatoAgents::RunStepsField < Administrate::Field::Base
 
   # One line on a tool_call step (AutomatoAgents::Tools::Base): the tool, the value the model
   # passed that tells the call apart (Base.trace_value; none for a note) and what the call did
-  # (with the attempts of a procedure field), done by the code to complete a procedure, simulated in
-  # the playground. Also shown by the playground.
+  # (with the attempts of a procedure field), a text cut at the limit of its field, done by the code
+  # to complete a procedure, simulated in the playground. Also shown by the playground.
   def self.tool_call_summary(step)
     scope = 'automato_agents.super_admin.tool_calls'
     key = AutomatoAgents::Tools::Registry.key_of(step.name)
@@ -28,7 +31,7 @@ class AutomatoAgents::RunStepsField < Administrate::Field::Base
               else
                 I18n.t("#{scope}.summary", tool: tool, value: value, status: status(step, scope))
               end
-    marks = { 'procedure' => 'by_procedure', 'simulated' => 'simulated' }.filter_map { |mark, text| I18n.t("#{scope}.#{text}") if step.output[mark] }
+    marks = MARKS.filter_map { |mark, text| I18n.t("#{scope}.#{text}") if step.output[mark] }
     [summary, *marks].join(' ')
   end
 
