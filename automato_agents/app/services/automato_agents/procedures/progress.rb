@@ -6,10 +6,13 @@
 #
 # The procedure starts when the agent records its first field (the start of the procedure only
 # guides the model, which asks the first question). A field the model gives an invalid value for
-# counts an attempt, at most one per value in a turn (a model that repeats a refused call does not
-# use up the customer's attempts); at max_attempts it is not informed and the procedure goes on. A
-# field may be recorded as not informed (NOT_INFORMED_VALUE) only once the customer was asked it: a
-# reply of an earlier turn went out with it as the next question (#next_field_asked!).
+# counts an attempt, and so does a field the customer says they do not know or do not have
+# (NOT_INFORMED_VALUE, in any of its spellings, #not_informed_value?), at most one per field in a
+# turn: another refusal of the field in the turn, whatever the value, counts nothing and is marked
+# repeated, and the model is told to ask the customer. At max_attempts the field is not informed
+# and the procedure goes on, so a field is only left out after max_attempts replies of the customer.
+# NOT_INFORMED_VALUE is taken only once the customer was asked the field: a reply of an earlier turn
+# went out with it as the next question (#next_field_asked!).
 #
 # Once every required field is valid or not informed the procedure is completing (#completing?):
 # the fields of the same model response are still recorded (an optional one the customer gave with
@@ -21,7 +24,7 @@
 # Stored state:
 #   { "key" => procedure key, "status" => "active" | "completed" (absent until started), "started_at",
 #     "completed_at", "fields" => { field key => { "status" => "valid" | "not_informed" (absent while pending),
-#                                   "value" => normalized value (valid only), "attempts" => invalid attempts,
+#                                   "value" => normalized value (valid only), "attempts" => attempts without a value,
 #                                   "asked" => true once the customer was asked it } } }
 # The progress of another procedure (the version changed its key) is ignored and replaced.
 #
@@ -29,16 +32,23 @@
 # (Playground::TurnJob), and its tool calls run one after the other, so one progress at a time
 # writes the state.
 class AutomatoAgents::Procedures::Progress
-  # status: valid, retry (invalid, attempts left), not_informed, not_asked (not informed before the
-  # customer was asked: nothing recorded), unknown_field or already_recorded. truncated: a text value
-  # cut at the field max_chars.
-  Outcome = Struct.new(:status, :field, :attempts, :reason, :truncated, keyword_init: true)
+  # status: valid, retry (invalid, attempts left), declined (the customer did not give it, attempts
+  # left), not_informed, not_asked (NOT_INFORMED_VALUE before the customer was asked: nothing
+  # recorded), unknown_field or already_recorded. truncated: a text value cut at the field
+  # max_chars. repeated: a refusal of a field already refused in the turn, no attempt counted.
+  Outcome = Struct.new(:status, :field, :attempts, :reason, :truncated, :repeated, keyword_init: true)
 
   # The value the model records for a field the customer does not know or does not want to give.
   NOT_INFORMED_VALUE = 'nao_informado'.freeze
   DONE_STATUSES = %w[valid not_informed].freeze
 
   attr_reader :procedure
+
+  # Whether the model gave NOT_INFORMED_VALUE, also written with an accent or a space and in any
+  # case ("Não informado"), so it is never kept as the text of a field.
+  def self.not_informed_value?(raw)
+    raw.is_a?(String) && I18n.transliterate(raw.squish).downcase.tr(' ', '_') == NOT_INFORMED_VALUE
+  end
 
   # The progress of the procedure of the version in the store, nil when the version has none or
   # the procedure is already completed there.
@@ -56,8 +66,8 @@ class AutomatoAgents::Procedures::Progress
     @store = store
     stored = store.procedure_state.to_h
     @state = stored['key'] == procedure.key ? stored.deep_dup : {}
-    # The invalid values refused in this turn, by field key and value.
-    @refused = {}
+    # The keys of the fields an attempt was counted for in this turn.
+    @attempted = Set.new
   end
 
   def started?
@@ -79,11 +89,8 @@ class AutomatoAgents::Procedures::Progress
     return Outcome.new(status: 'unknown_field') if field.nil?
     return Outcome.new(status: 'already_recorded', field: field) if done?(field)
 
-    given = raw.to_s.strip
-    return @refused[[field.key, given]] if @refused.key?([field.key, given])
-
-    outcome = given.casecmp?(NOT_INFORMED_VALUE) ? not_informed(field) : check(field, raw)
-    save unless outcome.status == 'not_asked'
+    outcome = self.class.not_informed_value?(raw) ? not_informed(field) : check(field, raw)
+    save unless outcome.status == 'not_asked' || outcome.repeated
     outcome
   end
 
@@ -144,32 +151,33 @@ class AutomatoAgents::Procedures::Progress
 
   private
 
-  # A field the customer was not asked yet is not skipped: nothing is recorded.
+  # A field the customer was not asked yet is not skipped: nothing is recorded. Asked, the customer
+  # not giving it counts an attempt, so they are asked once more (with the default max_attempts).
   def not_informed(field)
     return Outcome.new(status: 'not_asked', field: field) unless asked?(field)
 
-    finish(field, 'status' => 'not_informed')
-    Outcome.new(status: 'not_informed', field: field, attempts: attempts(field))
+    attempt(field, 'declined')
   end
 
   def check(field, raw)
     result = AutomatoAgents::Procedures::FieldValue.new(field).check(raw)
-    if result.valid?
-      finish(field, 'status' => 'valid', 'value' => result.value)
-      return Outcome.new(status: 'valid', field: field, truncated: result.truncated)
-    end
+    return attempt(field, 'retry', result.error) unless result.valid?
 
-    outcome = invalid_attempt(field, result.error)
-    @refused[[field.key, raw.to_s.strip]] = outcome if outcome.status == 'retry'
-    outcome
+    finish(field, 'status' => 'valid', 'value' => result.value)
+    Outcome.new(status: 'valid', field: field, truncated: result.truncated)
   end
 
-  # One more invalid attempt: the field is not informed once they reach max_attempts.
-  def invalid_attempt(field, reason)
+  # One more attempt without a value: the field is not informed once they reach max_attempts.
+  # status: retry (an invalid value) or declined, while attempts are left. A field already refused
+  # in the turn counts nothing: the customer gets the question before the next attempt.
+  def attempt(field, status, reason = nil)
+    return Outcome.new(status: status, field: field, attempts: attempts(field), reason: reason, repeated: true) if @attempted.include?(field.key)
+
+    @attempted << field.key
     count = attempts(field) + 1
     exhausted = count >= field.max_attempts
     finish(field, exhausted ? { 'attempts' => count, 'status' => 'not_informed' } : { 'attempts' => count })
-    Outcome.new(status: exhausted ? 'not_informed' : 'retry', field: field, attempts: count, reason: reason)
+    Outcome.new(status: exhausted ? 'not_informed' : status, field: field, attempts: count, reason: reason)
   end
 
   def finish(field, changes)

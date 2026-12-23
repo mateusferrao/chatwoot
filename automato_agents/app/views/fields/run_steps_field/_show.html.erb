@@ -24,6 +24,9 @@
             <% if step.kind == "tool_call" %>
               <div class="text-xs"><%= field.tool_call_summary(step) %></div>
             <% end %>
+            <% if step.kind == "tool_rounds_limit" && step.output["reason"] %>
+              <div class="text-xs"><%= t("automato_agents.super_admin.runs.tool_rounds_limit_reasons.#{step.output["reason"]}") %></div>
+            <% end %>
           </td>
           <td class="whitespace-nowrap tabular-nums"><%= step.duration_ms ? "#{step.duration_ms} ms" : "—" %></td>
           <td class="whitespace-nowrap tabular-nums"><%= step.cost_usd ? "US$ #{step.cost_usd.round(6)}" : "—" %></td>

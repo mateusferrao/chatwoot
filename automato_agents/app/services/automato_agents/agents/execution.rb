@@ -8,7 +8,8 @@
 # MAX_TOOL_ROUNDS (enough for a model that calls the five actions one per response), while
 # TOOL_ROUNDS_DEADLINE has not passed. The RoundGuard stops the run before any tool call or later
 # request once that deadline has passed, or once a call failed to be recorded. A model that used up
-# the rounds, or the time for them, gets one final request where no tool may be called
+# the rounds, or the time for them, or whose calls of a response all did nothing new (a repeated
+# call, Agents::NoProgressSignal), gets one final request where no tool may be called
 # (ContextRunner#final_answer; a tool call of its last response stopped by the deadline gets a
 # result saying so), recorded after a tool_rounds_limit step, so the actions never make the turn
 # fail; that request only starts before FINAL_ANSWER_DEADLINE, otherwise the run fails as before.
@@ -33,7 +34,8 @@ class AutomatoAgents::Agents::Execution
   FINAL_ANSWER_DEADLINE = 200
   # The errors that end the tool rounds, followed by the final answer while there is time.
   FINAL_ANSWER_CAUSES = {
-    ::Agents::Runner::MaxTurnsExceeded => 'max_tool_rounds', AutomatoAgents::Agents::ToolRoundsDeadlineError => 'deadline'
+    ::Agents::Runner::MaxTurnsExceeded => 'max_tool_rounds', AutomatoAgents::Agents::ToolRoundsDeadlineError => 'deadline',
+    AutomatoAgents::Agents::NoProgressSignal => 'no_progress'
   }.freeze
   # The errors that end the run once every required field of the procedure is done, not a failure then.
   PROCEDURE_STOPS = [
@@ -66,7 +68,7 @@ class AutomatoAgents::Agents::Execution
 
   private
 
-  # The tool rounds, or the time for them, ran out (the model kept calling tools): one more request
+  # The tool rounds, or the time for them, ran out, or a round did nothing new: one more request
   # where no tool may be called, while FINAL_ANSWER_DEADLINE allows it. Any other error, or no time
   # left, fails the run as before.
   def final_answer(error, agent, input)

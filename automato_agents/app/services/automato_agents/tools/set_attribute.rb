@@ -58,18 +58,35 @@ class AutomatoAgents::Tools::SetAttribute < AutomatoAgents::Tools::Base
     return invalid_value(definition, attribute_value) if value.equal?(AutomatoAgents::Tools::AttributeValue::INVALID)
 
     details = { attribute: definition.attribute_key, owner: OWNERS.fetch(definition.attribute_model), value: value }
-    return rejected(details) unless @simulated || write(definition, value)
+    written = @simulated ? simulate(details) : write(definition, value)
+    return rejected(details) unless written
+    return unchanged(details) if written == :unchanged
 
     Result.new(status: 'saved', message: "Atributo \"#{definition.attribute_key}\" gravado.", details: details)
   end
 
   # Merged under the row lock, so a concurrent write of another key is kept. Reloaded first: the
   # lock refuses a record with changes not saved (e.g. the display_id the database assigned).
+  # Returns :unchanged when the record already has the value, otherwise whether it was saved.
   def write(definition, value)
     record = definition.conversation_attribute? ? @conversation : @conversation.contact
     as_team_bot do
-      record.reload.with_lock { record.update(custom_attributes: record.custom_attributes.merge(definition.attribute_key => value)) }
+      record.reload.with_lock do
+        next :unchanged if record.custom_attributes.to_h[definition.attribute_key] == value
+
+        record.update(custom_attributes: record.custom_attributes.merge(definition.attribute_key => value))
+      end
     end
+  end
+
+  # The value the last simulated write of the key in the session left stands for the record.
+  def simulate(details)
+    last = last_simulated_output('saved') { |output| output['attribute'] == details[:attribute] }
+    last && last['value'] == details[:value] ? :unchanged : true
+  end
+
+  def unchanged(details)
+    Result.new(status: 'unchanged', message: "O atributo \"#{details[:attribute]}\" já tinha esse valor.", details: details)
   end
 
   def invalid_attribute

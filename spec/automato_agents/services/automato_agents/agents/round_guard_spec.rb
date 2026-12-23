@@ -55,6 +55,91 @@ RSpec.describe AutomatoAgents::Agents::RoundGuard do
     expect { guard.before_request! }.to raise_error(AutomatoAgents::Agents::ToolRoundsDeadlineError)
   end
 
+  describe 'tool calls that do nothing new' do
+    # A model response recorded as the run would: its llm_call step, then a tool_call step per
+    # call ([name, input, output]).
+    def response(*calls)
+      run.add_step!(kind: 'llm_call', name: 'google/gemini-3.1-flash-lite')
+      calls.each { |name, input, output| run.add_step!(kind: 'tool_call', name: name, input: input, output: output) }
+    end
+
+    def label_call(label, status)
+      ['aplicar_etiqueta', { 'etiqueta' => label }, { 'status' => status }]
+    end
+
+    def next_request
+      guard.before_request!
+    end
+
+    before { guard.before_request! }
+
+    it 'goes on after one response that did nothing new' do
+      response(label_call('acesso', 'already_present'))
+
+      expect { next_request }.not_to raise_error
+    end
+
+    it 'stops after two responses in a row that did nothing new' do
+      response(label_call('acesso', 'already_present'))
+      next_request
+      response(label_call('pagamento', 'invalid'))
+
+      expect { next_request }.to raise_error(AutomatoAgents::Agents::NoProgressSignal)
+    end
+
+    it 'goes on while the responses in between do something' do
+      [label_call('outra', 'invalid'), label_call('acesso', 'applied'), label_call('pagamento', 'invalid')].each do |call|
+        response(call)
+        expect { next_request }.not_to raise_error
+      end
+    end
+
+    it 'stops on a call repeated after it did nothing in the turn, compared as the tool normalizes it' do
+      response(label_call('outra', 'invalid'))
+      next_request
+      response(label_call('acesso', 'applied'))
+      next_request
+      response(label_call(' OUTRA ', 'invalid'))
+
+      expect { next_request }.to raise_error(AutomatoAgents::Agents::NoProgressSignal)
+    end
+
+    it 'stops on a refusal of a procedure field already refused in the turn' do
+      response(['registrar_campo', { 'campo' => 'email', 'valor' => 'x' }, { 'status' => 'retry', 'repeated' => true }])
+
+      expect { next_request }.to raise_error(AutomatoAgents::Agents::NoProgressSignal)
+    end
+
+    it 'goes on when a response mixes a repeated refusal with a field recorded' do
+      response(['registrar_campo', { 'campo' => 'email', 'valor' => 'x' }, { 'status' => 'retry', 'repeated' => true }],
+               ['registrar_campo', { 'campo' => 'motivo', 'valor' => 'acesso' }, { 'status' => 'valid' }])
+
+      expect { next_request }.not_to raise_error
+    end
+
+    it 'counts a tool the agent does not have, recording it' do
+      unknown = RubyLLM::ToolCall.new(id: 'call_1', name: 'default_api:aplicar_etiqueta', arguments: { 'etiqueta' => 'acesso' })
+      run.add_step!(kind: 'llm_call', name: 'google/gemini-3.1-flash-lite')
+      guard.before_tool_call!(unknown)
+      next_request
+      run.add_step!(kind: 'llm_call', name: 'google/gemini-3.1-flash-lite')
+      guard.before_tool_call!(unknown)
+
+      expect(run.steps.where(kind: 'tool_call').pluck(:name, :output).last)
+        .to eq(['default_api:aplicar_etiqueta', { 'status' => 'unknown_tool' }])
+      expect { next_request }.to raise_error(AutomatoAgents::Agents::NoProgressSignal)
+    end
+
+    it 'never stops the final answer' do
+      response(label_call('outra', 'invalid'))
+      next_request
+      response(label_call('outra', 'invalid'))
+      guard.final_answer!
+
+      expect { next_request }.not_to raise_error
+    end
+  end
+
   it 'stops the request after the calls that completed the procedure, so the code completes it' do
     procedure = instance_double(AutomatoAgents::Procedures::Progress, completing?: false)
     guard = described_class.new(run, procedure: procedure)

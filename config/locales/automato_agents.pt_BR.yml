@@ -325,7 +325,7 @@ pt_BR:
     step_kinds:
       llm_call: 'Chamada ao modelo'
       tool_call: 'Ferramenta'
-      tool_rounds_limit: 'Fim das rodadas de ferramenta (limite de rodadas ou de tempo): resposta final sem ferramentas'
+      tool_rounds_limit: 'Fim das rodadas de ferramenta: resposta final sem ferramentas'
       handoff: 'Passagem para humano'
       message_sent: 'Mensagem enviada'
       guardrail: 'Guardrail'
@@ -461,6 +461,7 @@ pt_BR:
         simulated: '(simulada, nada aplicado)'
         by_procedure: '(conclusão do procedimento)'
         truncated: '(texto cortado no limite do campo)'
+        repeated: '(campo já tentado neste turno, sem nova tentativa)'
         error: 'erro (%{error})'
         statuses:
           applied: 'aplicada'
@@ -484,6 +485,8 @@ pt_BR:
           unknown_field: 'campo inexistente, nada registrado'
           already_recorded: 'já registrado'
           not_asked: 'campo ainda não perguntado, nada registrado'
+          declined: 'cliente não informou (%{attempts}/%{max_attempts})'
+          unknown_tool: 'ferramenta inexistente, nada feito'
       active_version:
         none: 'Agente padrão (nenhuma versão salva)'
         version: 'Versão %{number}: %{name}'
@@ -500,6 +503,10 @@ pt_BR:
         stuck: 'Interrompida: ainda processando depois de %{minutes} minutos (o serviço provavelmente reiniciou). Clique em Reprocessar para tentar de novo.'
         file_hint: 'PDF (lido com OCR), DOCX, XLSX, TXT ou CSV, até o limite da conta. FAQ não precisa de arquivo.'
       runs:
+        tool_rounds_limit_reasons:
+          max_tool_rounds: 'Motivo: as rodadas de ferramenta acabaram'
+          deadline: 'Motivo: o prazo das rodadas de ferramenta passou'
+          no_progress: 'Motivo: o modelo repetiu chamadas que não fizeram nada novo'
         title: 'Turno #%{id}'
         no_steps: 'Nenhum passo registrado'
         step_kind: 'Passo'

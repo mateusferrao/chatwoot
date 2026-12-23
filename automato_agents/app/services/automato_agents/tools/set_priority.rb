@@ -11,6 +11,13 @@ class AutomatoAgents::Tools::SetPriority < AutomatoAgents::Tools::Base
   INSTRUCTION = "- #{NAME}: defina a prioridade da conversa quando as instruções pedirem. " \
                 'Não diga ao cliente que definiu uma prioridade.'.freeze
 
+  # The value of the priority in lowercase.
+  def self.normalized_arguments(arguments)
+    normalized = super
+    normalized[ARGUMENT] = normalized[ARGUMENT].downcase if normalized[ARGUMENT].is_a?(String)
+    normalized
+  end
+
   def self.done_summary(output)
     "prioridade #{output['priority']}"
   end
@@ -39,10 +46,16 @@ class AutomatoAgents::Tools::SetPriority < AutomatoAgents::Tools::Base
   def call_tool(arguments)
     priority = arguments[ARGUMENT.to_sym].to_s.strip.downcase
     return invalid_priority unless priorities.include?(priority)
-    return already_present(priority) if !@simulated && @conversation.reload.priority == priority
+    return already_present(priority) if current_priority == priority
 
     as_team_bot { @conversation.update!(priority: priority) } unless @simulated
     Result.new(status: 'set', message: "Prioridade \"#{priority}\" definida.", details: { priority: priority })
+  end
+
+  def current_priority
+    return last_simulated_output('set') { true }&.fetch('priority') if @simulated
+
+    @conversation.reload.priority
   end
 
   def invalid_priority

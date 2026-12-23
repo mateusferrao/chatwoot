@@ -83,6 +83,14 @@ RSpec.describe AutomatoAgents::Tools::SetAttribute do
     expect(last_step.output).to eq('status' => 'saved', 'attribute' => 'email_compra', 'owner' => 'contact', 'value' => 'ana@exemplo.com')
   end
 
+  it 'reports a value the record already has as unchanged, writing nothing' do
+    conversation.update!(custom_attributes: { 'origem' => 'anuncio', 'motivo' => 'Reembolso' })
+
+    expect(call_tool(atributo: 'motivo', valor: 'reembolso')).to eq('O atributo "motivo" já tinha esse valor.')
+    expect(last_step.output).to eq('status' => 'unchanged', 'attribute' => 'motivo', 'owner' => 'conversation', 'value' => 'Reembolso')
+    expect(call_tool(atributo: 'motivo', valor: 'Cancelamento')).to eq('Atributo "motivo" gravado.')
+  end
+
   it 'keeps a key written by someone else since the conversation was loaded' do
     Conversation.find(conversation.id).update!(custom_attributes: { 'origem' => 'anuncio', 'canal' => 'site' })
 
@@ -253,6 +261,16 @@ RSpec.describe AutomatoAgents::Tools::SetAttribute do
         ]
       )
       expect(contact.reload.custom_attributes).to eq('cidade' => 'Recife')
+    end
+
+    it 'takes the last value simulated for the key in the session as the one of the record, turn after turn' do
+      statuses = %w[2 2 3 2].map do |value|
+        turn = AutomatoAgents::Run.create!(account: account, team: team, playground_session: session, status: 'running', started_at: Time.current)
+        described_class.new(run: turn, conversation: nil, simulated: true, config: config).execute(nil, atributo: 'quantidade', valor: value)
+        turn.steps.sole.output['status']
+      end
+
+      expect(statuses).to eq(%w[saved unchanged saved saved])
     end
   end
 

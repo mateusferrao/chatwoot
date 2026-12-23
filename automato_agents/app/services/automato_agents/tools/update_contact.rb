@@ -21,6 +21,18 @@ class AutomatoAgents::Tools::UpdateContact < AutomatoAgents::Tools::Base
     input.to_h[FIELD].to_s
   end
 
+  # The field name in lowercase; an e-mail in lowercase, a name squished.
+  def self.normalized_arguments(arguments)
+    normalized = super
+    field = normalized[FIELD].to_s.downcase
+    normalized[FIELD] = field
+    value = normalized[VALUE]
+    return normalized unless value.is_a?(String)
+
+    normalized[VALUE] = field == FIELD_NAMES['email'] ? value.downcase : value.squish
+    normalized
+  end
+
   def self.done_summary(output)
     "#{output['field'] == 'email' ? 'e-mail' : 'nome'} do contato atualizado"
   end
@@ -53,9 +65,21 @@ class AutomatoAgents::Tools::UpdateContact < AutomatoAgents::Tools::Base
 
     value = normalized(field, arguments[VALUE.to_sym])
     return invalid_value(field) if value.nil?
-    return Result.new(status: 'updated', message: "#{field_label(field)} atualizado.", details: { field: field, value: value }) if @simulated
+    return simulate(field, value) if @simulated
 
     write(field, value)
+  end
+
+  # The value the last simulated update of the field in the session left stands for the contact.
+  def simulate(field, value)
+    last = last_simulated_output('updated') { |output| output['field'] == field }
+    return unchanged(field) if last && last['value'] == value
+
+    Result.new(status: 'updated', message: "#{field_label(field)} atualizado.", details: { field: field, value: value })
+  end
+
+  def unchanged(field)
+    Result.new(status: 'unchanged', message: "#{field_label(field)} já era esse.", details: { field: field })
   end
 
   # The value to store, nil when it is out of the format of the field.
@@ -72,7 +96,7 @@ class AutomatoAgents::Tools::UpdateContact < AutomatoAgents::Tools::Base
 
   def write(field, value)
     contact = @conversation.contact.reload
-    return Result.new(status: 'unchanged', message: "#{field_label(field)} já era esse.", details: { field: field }) if contact[field] == value
+    return unchanged(field) if contact[field] == value
     return email_taken if field == 'email' && other_contact_with_email?(contact, value)
 
     updated = as_team_bot { contact.update(field => value) }

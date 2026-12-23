@@ -417,6 +417,53 @@ RSpec.describe AutomatoAgents::Playground::Turn do
       instructions = chat_messages_sent(agent_requests.last).first.last
       expect(instructions).to include("<acoes_feitas>\n- etiqueta acesso\n</acoes_feitas>")
     end
+
+    it 'takes the label simulated in an earlier turn of the session as on the conversation' do
+      tool_call = { status: 200, body: tool_call_body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      answer = { status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      stub_request(:post, completions_url).to_return(tool_call, answer, tool_call, answer)
+      customer_writes('Não consigo acessar o curso')
+      run_turn
+      customer_writes('Continuo sem acesso')
+      run_turn
+
+      run = AutomatoAgents::Run.order(:id).last
+      expect(run.steps.find_by!(kind: 'tool_call').output).to eq('status' => 'already_present', 'label' => 'acesso', 'simulated' => true)
+      expect(run.steps.map(&:kind)).to eq(%w[llm_call tool_call llm_call message_sent])
+    end
+
+    context 'with the priority on' do
+      let(:version) do
+        create(:automato_agents_agent_version, team: team, tools: { 'set_priority' => { 'enabled' => true, 'priorities' => %w[high urgent] } })
+      end
+
+      def priority_call(priority)
+        body = response_body.deep_merge(
+          choices: [{
+            index: 0, finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant', content: nil,
+              tool_calls: [{ id: "call_#{SecureRandom.hex(4)}", type: 'function',
+                             function: { name: 'definir_prioridade', arguments: { prioridade: priority }.to_json } }]
+            }
+          }]
+        )
+        { status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      end
+
+      it 'takes the last priority simulated in the session as the one of the conversation' do
+        answer = { status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' } }
+        stub_request(:post, completions_url).to_return(*%w[urgent urgent high urgent].flat_map { |priority| [priority_call(priority), answer] })
+
+        4.times do |index|
+          customer_writes("Mensagem #{index}")
+          run_turn
+        end
+
+        statuses = AutomatoAgents::Run.order(:id).map { |run| run.steps.find_by!(kind: 'tool_call').output['status'] }
+        expect(statuses).to eq(%w[set already_present set set])
+      end
+    end
   end
 
   describe 'form procedure' do
