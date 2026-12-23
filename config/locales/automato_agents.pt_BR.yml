@@ -278,6 +278,7 @@ pt_BR:
     step_kinds:
       llm_call: 'Chamada ao modelo'
       tool_call: 'Ferramenta'
+      tool_rounds_limit: 'Limite de rodadas de ferramenta atingido: resposta final sem ferramentas'
       handoff: 'Passagem para humano'
       message_sent: 'Mensagem enviada'
       guardrail: 'Guardrail'
@@ -402,6 +403,7 @@ pt_BR:
           email_taken: 'e-mail de outro contato, nada gravado'
           set: 'definida'
           not_served: 'uma pessoa assumiu, nada aplicado'
+          duplicate: 'já feita neste turno, nada feito de novo'
       active_version:
         none: 'Agente padrão (nenhuma versão salva)'
         version: 'Versão %{number}: %{name}'

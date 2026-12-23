@@ -14,14 +14,16 @@ class AutomatoAgents::Llm::OpenRouterProvider
   # - Chat calls (#context): with one retry after at most RETRY_MAX_INTERVAL,
   #   (20 + 20) x 2 + 5 = 85 s per call. A turn makes the answer call and, when the conversation
   #   summary is updated (Conversations::Summarizer), a summary call first: ~170 s in the worst case.
-  # - Tool rounds (Agents::Execution): an agent with tools makes up to MAX_TOOL_ROUNDS (2) more
-  #   answer calls, one after each response that calls a tool. Once TOOL_ROUNDS_DEADLINE (170 s)
-  #   has passed since the run started, no tool call runs (whatever the tool name, an unknown one
-  #   too) and no request after the first starts: Agents::RoundGuard raises from the chat hooks and
-  #   the turn fails. So the last of these calls starts before 170 s and ends by 170 + 85 = 255 s,
-  #   plus the milliseconds of the tool itself (database writes). The run starts right after the
-  #   lock is taken, and the deadline uses the wall clock, like MEDIA_TIME_BUDGET. Without tools,
-  #   nothing changes: one answer call.
+  # - Tool rounds (Agents::Execution): an agent with tools makes up to MAX_TOOL_ROUNDS (5) more
+  #   answer calls, one after each response that calls a tool, and, when the model still calls
+  #   tools after them, one final answer call where no tool may be called. Once TOOL_ROUNDS_DEADLINE
+  #   (170 s) has passed since the run started, no tool call runs (whatever the tool name, an unknown
+  #   one too) and no request after the first starts, the final answer included: Agents::RoundGuard
+  #   raises from the chat hooks (and Execution does not ask for the final answer) and the turn
+  #   fails. So the last of these calls, whatever their number, starts before 170 s and ends by
+  #   170 + 85 = 255 s, plus the milliseconds of the tools themselves (database writes). The run
+  #   starts right after the lock is taken, and the deadline uses the wall clock, like
+  #   MEDIA_TIME_BUDGET. Without tools, nothing changes: one answer call.
   # - Media calls (#media_context, AutomatoAgents::Media::Converter): no retry, (30 + 30) = 60 s
   #   per call. No conversion starts once Media::TurnInput::MEDIA_TIME_BUDGET (20 s) has passed,
   #   so the media of a turn take at most ~20 + 60 = 80 s, whatever the number of attachments,
@@ -32,7 +34,8 @@ class AutomatoAgents::Llm::OpenRouterProvider
   #   back to full text and the turn goes on. Its two queries take well under a second (~0.4 s
   #   measured for a team of 2,000 chunks that almost all match).
   # Together, ~261 s in the very worst case, ~39 s under the lock: summary, media, search and the
-  # first answer call (85 + 80 + 10 + 85); a turn that ends with a tool round ends by ~255 s.
+  # first answer call (85 + 80 + 10 + 85); a turn that ends with a tool round or the final answer
+  # call ends by ~255 s.
   # Caveats: on S3 (not production, which keeps files on local disk) a stalled read adds up to
   # 60 s and passes the lock; and the read timeout restarts on every chunk read, so a server that
   # keeps trickling bytes can outlast it.

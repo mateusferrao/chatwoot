@@ -1,5 +1,6 @@
 # The actions the agent already did in the conversation of a run, from the tool_call steps of the
-# earlier runs of that conversation (in the playground, of the same session, where the simulated
+# earlier runs of that conversation, whatever their status (an action applied in a run that failed
+# afterwards was applied all the same; in the playground, of the same session, where the simulated
 # calls count as done there): only the calls that applied something (APPLIED), not the refused,
 # invalid or failed ones. The agent gets them as data in its instructions (Agents::Builder), so
 # it does not write the same note or set the same priority again in every turn. The calls of the
@@ -30,7 +31,7 @@ class AutomatoAgents::Tools::DoneActions
     AutomatoAgents::Tools::Registry::TOOLS.values.map { |tool| tool::NAME }
   end
 
-  # output->>'status' of a step.
+  # output->>'status' of a step (also read by Tools::Base for the calls of its own run).
   def self.status
     Arel::Nodes::InfixOperation.new('->>', AutomatoAgents::Step.arel_table[:output], Arel::Nodes.build_quoted('status'))
   end
@@ -38,5 +39,5 @@ class AutomatoAgents::Tools::DoneActions
   def self.tool_of(step)
     AutomatoAgents::Tools::Registry::TOOLS.fetch(AutomatoAgents::Tools::Registry.key_of(step.name))
   end
-  private_class_method :earlier_runs, :tool_names, :status, :tool_of
+  private_class_method :earlier_runs, :tool_names, :tool_of
 end

@@ -278,6 +278,7 @@ en:
     step_kinds:
       llm_call: 'Model call'
       tool_call: 'Tool call'
+      tool_rounds_limit: 'Tool rounds limit reached: final answer without tools'
       handoff: 'Handoff'
       message_sent: 'Message sent'
       guardrail: 'Guardrail'
@@ -402,6 +403,7 @@ en:
           email_taken: 'email of another contact, nothing saved'
           set: 'set'
           not_served: 'a person took over, nothing applied'
+          duplicate: 'already done in this turn, nothing done again'
       active_version:
         none: 'Default agent (no saved version)'
         version: 'Version %{number}: %{name}'

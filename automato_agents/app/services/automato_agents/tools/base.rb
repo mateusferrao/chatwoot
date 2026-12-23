@@ -9,11 +9,16 @@
 # and raised, so the turn takes its failure path. Past the tool rounds deadline, the tool is not
 # called at all (Agents::RoundGuard). In a conversation, each call first checks that the team
 # still answers it (Run#still_served?): once a person took over in the middle of the turn, nothing
-# is applied and the model is told so.
+# is applied and the model is told so. A call the turn already applied (the same tool with the same
+# arguments; for a tool done once per turn, any earlier call, ONCE_PER_TURN) applies nothing again,
+# and the model is told it is done (status duplicate), as a model that calls one tool per response
+# sometimes repeats one.
 class AutomatoAgents::Tools::Base < Agents::Tool
   # status: what the call did, for the trace; message: what the model reads; details: more of the
   # trace (e.g. the label applied).
   Result = Struct.new(:status, :message, :details, keyword_init: true)
+  # Whether the tool acts once per turn, whatever the arguments (e.g. the private note).
+  ONCE_PER_TURN = false
 
   attr_reader :run
 
@@ -57,7 +62,13 @@ class AutomatoAgents::Tools::Base < Agents::Tool
   # ai-agents calls it with the arguments of the model, which may miss or add keys.
   def perform(_tool_context, **arguments)
     started_at = Time.current
-    result = @simulated || @run.still_served? ? call_tool(arguments) : not_served
+    result = if done_in_turn?(arguments)
+               duplicate
+             elsif @simulated || @run.still_served?
+               call_tool(arguments)
+             else
+               not_served
+             end
     record_step(arguments, trace_output(result), started_at)
     result.message
   rescue StandardError => e
@@ -70,6 +81,17 @@ class AutomatoAgents::Tools::Base < Agents::Tool
   # Returns a Result. Acts unless @simulated.
   def call_tool(_arguments)
     raise NotImplementedError, "#{self.class.name} must implement #call_tool"
+  end
+
+  # An earlier call of the run applied the same (AutomatoAgents::Tools::DoneActions::APPLIED).
+  def done_in_turn?(arguments)
+    applied = @run.steps.where(kind: 'tool_call', name: name)
+                  .where(AutomatoAgents::Tools::DoneActions.status.in(AutomatoAgents::Tools::DoneActions::APPLIED))
+    self.class::ONCE_PER_TURN ? applied.exists? : applied.pluck(:input).include?(arguments.stringify_keys)
+  end
+
+  def duplicate
+    Result.new(status: 'duplicate', message: 'Esta ação já foi feita neste turno: nada foi feito de novo. Não a chame outra vez.')
   end
 
   def not_served

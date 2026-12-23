@@ -4,8 +4,8 @@ RSpec.describe AutomatoAgents::Tools::DoneActions do
   let(:team) { create(:automato_agents_team) }
   let(:conversation) { create(:conversation, account: team.account) }
 
-  def conversation_run(target = conversation)
-    AutomatoAgents::Run.create!(account: team.account, team: team, conversation: target, status: 'succeeded', started_at: Time.current)
+  def conversation_run(target = conversation, status: 'succeeded')
+    AutomatoAgents::Run.create!(account: team.account, team: team, conversation: target, status: status, started_at: Time.current)
   end
 
   def tool_call(run, name, output)
@@ -34,6 +34,13 @@ RSpec.describe AutomatoAgents::Tools::DoneActions do
     expect(described_class.of(current)).to eq(
       ['nota interna escrita', 'prioridade urgent', 'etiqueta acesso', 'atributo email_compra do contato', 'e-mail do contato atualizado']
     )
+  end
+
+  it 'lists the actions applied by earlier runs that failed afterwards, as they were applied all the same' do
+    tool_call(conversation_run(status: 'failed'), 'aplicar_etiqueta', { status: 'applied', label: 'acesso' })
+    tool_call(conversation_run(status: 'running'), 'definir_prioridade', { status: 'set', priority: 'urgent' })
+
+    expect(described_class.of(conversation_run)).to eq(['etiqueta acesso', 'prioridade urgent'])
   end
 
   it 'reads only the latest calls' do

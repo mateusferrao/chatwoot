@@ -186,11 +186,12 @@ RSpec.describe AutomatoAgents::Tools::SetAttribute do
     end
 
     it 'is left out when it does not compile or is not stored between slashes' do
-      ['/[a-/', '^\\d+$'].each do |pattern|
+      # a different value each time: the same call again in the run would not be applied twice
+      ['/[a-/', '^\\d+$'].each_with_index do |pattern, index|
         CustomAttributeDefinition.find_by!(attribute_key: 'email_compra').update!(regex_pattern: pattern)
         fresh_tool = described_class.new(run: run, conversation: conversation, simulated: false, config: config)
 
-        expect(fresh_tool.execute(nil, atributo: 'email_compra', valor: 'qualquer texto')).to eq('Atributo "email_compra" gravado.')
+        expect(fresh_tool.execute(nil, atributo: 'email_compra', valor: "qualquer texto #{index}")).to eq('Atributo "email_compra" gravado.')
       end
     end
   end
