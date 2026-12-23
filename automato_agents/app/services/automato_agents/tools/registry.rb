@@ -2,9 +2,10 @@
 # turn gives the agent: those on in its version with something to do (Base#available?), built for
 # the turn (AutomatoAgents::Tools::Base), plus the tool that records the fields of the form
 # procedure of the version while it is open (PROCEDURE_TOOLS, not turned on by AgentTools). While
-# the procedure is open the model gets no private note tool (HIDDEN_BY_PROCEDURE): the completion
-# writes the note of the procedure (Procedures::Completion), so the turn that completes it writes
-# one note, not one of the model too.
+# a procedure with a note template is open the model gets no private note tool
+# (HIDDEN_BY_PROCEDURE): the completion writes the note of the procedure (Procedures::Completion),
+# so the turn that completes it writes one note, not one of the model too. A procedure without a
+# note template leaves the tool to the model.
 class AutomatoAgents::Tools::Registry
   TOOLS = {
     'add_label' => AutomatoAgents::Tools::AddLabel,
@@ -21,8 +22,7 @@ class AutomatoAgents::Tools::Registry
   # nil without one.
   def self.for(version, run:, conversation:, simulated:, procedure: nil)
     config = AutomatoAgents::AgentTools.new(version&.tools)
-    keys = procedure ? config.enabled_tools - HIDDEN_BY_PROCEDURE : config.enabled_tools
-    tools = keys.map do |tool|
+    tools = enabled_keys(config, procedure).map do |tool|
       TOOLS.fetch(tool).new(run: run, conversation: conversation, simulated: simulated, config: config)
     end
     if procedure
@@ -31,6 +31,14 @@ class AutomatoAgents::Tools::Registry
     end
     tools.select(&:available?)
   end
+
+  # The keys of the tools on in the version, without those the open procedure replaces.
+  def self.enabled_keys(config, procedure)
+    return config.enabled_tools unless procedure&.procedure&.note_template
+
+    config.enabled_tools - HIDDEN_BY_PROCEDURE
+  end
+  private_class_method :enabled_keys
 
   # The key of the tool the model calls by tool_name (a tool_call step name), nil if none.
   def self.key_of(tool_name)
