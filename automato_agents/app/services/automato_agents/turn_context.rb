@@ -25,7 +25,7 @@ class AutomatoAgents::TurnContext
                                                  .chunks_for(input.words, material: input.material, previous_text: history.last_customer_words)
     summary = AutomatoAgents::Conversations::Summarizer.new(run: @run, llm_context: @llm_context, model: @setting.cheaper_model)
                                                        .summarize(conversation_state, history)
-    agent_tools = tools(customer_text(input, summary))
+    agent_tools = tools(customer_text(input))
     builder.build(use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary, knowledge: knowledge, tools: agent_tools)
   end
 
@@ -42,9 +42,9 @@ class AutomatoAgents::TurnContext
     @procedure = AutomatoAgents::Procedures::Progress.open_for(builder.version, conversation_state)
   end
 
-  # The conversation_history of the run.
+  # The conversation_history of the run, read once per turn.
   def history_entries
-    history.entries
+    @history_entries ||= history.entries
   end
 
   private
@@ -57,11 +57,15 @@ class AutomatoAgents::TurnContext
     AutomatoAgents::Tools::Registry.for(builder.version, run: @run, simulated: false, customer_text: customer_text, procedure: procedure)
   end
 
-  # What the customer wrote that the turn sees: the history, the messages it answers and the
-  # summary of the older ones, with the contact name.
-  def customer_text(input, summary)
-    customer_entries = history.entries.select { |entry| entry[:role] == :user }.pluck(:content)
-    AutomatoAgents::Tools::CustomerText.new([summary, *customer_entries, input.text], profile_name: @run.conversation.contact&.name)
+  # What the customer wrote: the customer messages of the history (with the text of their media),
+  # the ones the turn answers and the latest customer messages of the conversation, read only if a
+  # tool checks a value; with the contact name. Not the summary, which the model writes from
+  # everyone's messages.
+  def customer_text(input)
+    customer_entries = history_entries.select { |entry| entry[:role] == :user }.pluck(:content)
+    AutomatoAgents::Tools::CustomerText.new(profile_name: @run.conversation.contact&.name) do
+      [*customer_entries, input.text, *history.customer_contents]
+    end
   end
 
   def history

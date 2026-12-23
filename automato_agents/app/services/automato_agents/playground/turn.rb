@@ -84,10 +84,11 @@ class AutomatoAgents::Playground::Turn
     # resolved before any request, so a missing key raises here
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     history = AutomatoAgents::Playground::History.new(@session, answering: messages, limit: @setting.history_messages_limit - messages.size)
-    agent_tools = tools(customer_text(input, history))
+    entries = history.entries
+    agent_tools = tools(customer_text(input, entries, history))
     agent = builder.build(use_cheaper_model: false, first_reply: first_reply?, summary: nil, knowledge: knowledge(input, history), tools: agent_tools)
     execution = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context, procedure: procedure)
-    output = execution.output(agent, input.text, history.entries)
+    output = execution.output(agent, input.text, entries)
     procedure&.completing? ? complete_procedure : deliver(AutomatoAgents::HandoffDecision.new(output, builder.handoff_rules))
   end
 
@@ -100,10 +101,12 @@ class AutomatoAgents::Playground::Turn
     AutomatoAgents::Tools::Registry.for(@session.agent_version, run: @run, simulated: true, customer_text: customer_text, procedure: procedure)
   end
 
-  # What the customer wrote in the session that the turn sees, with the test contact name.
-  def customer_text(input, history)
-    customer_entries = history.entries.select { |entry| entry[:role] == :user }.pluck(:content)
-    AutomatoAgents::Tools::CustomerText.new([*customer_entries, input.text], profile_name: CONTACT_NAME)
+  # What the customer wrote in the session: the history entries, the messages the turn answers and
+  # the latest customer messages of the session, read only if a tool checks a value; with the test
+  # contact name.
+  def customer_text(input, entries, history)
+    customer_entries = entries.select { |entry| entry[:role] == :user }.pluck(:content)
+    AutomatoAgents::Tools::CustomerText.new(profile_name: CONTACT_NAME) { [*customer_entries, input.text, *history.customer_contents] }
   end
 
   # The open procedure of the session version, nil without one or once completed in the session.

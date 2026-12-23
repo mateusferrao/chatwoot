@@ -7,7 +7,7 @@ RSpec.describe AutomatoAgents::Tools::Registry do
     AutomatoAgents::Run.create!(account: team.account, team: team, conversation: conversation, status: 'running', started_at: Time.current)
   end
 
-  let(:customer_text) { AutomatoAgents::Tools::CustomerText.new([]) }
+  let(:customer_text) { AutomatoAgents::Tools::CustomerText.new { [] } }
 
   before do
     create(:label, account: team.account, title: 'acesso')

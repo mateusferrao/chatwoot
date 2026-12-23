@@ -273,7 +273,7 @@ RSpec.describe AutomatoAgents::Agents::Builder do
 
       run = turn_run
       builder = described_class.for(run: run, setting: setting)
-      customer_text = AutomatoAgents::Tools::CustomerText.new([])
+      customer_text = AutomatoAgents::Tools::CustomerText.new { [] }
       tools = AutomatoAgents::Tools::Registry.for(builder.version, run: run, simulated: false, customer_text: customer_text)
       agent = builder.build(use_cheaper_model: false, first_reply: false, summary: nil, knowledge: [], tools: tools)
 
@@ -289,7 +289,7 @@ RSpec.describe AutomatoAgents::Agents::Builder do
       save_version(tools: { 'add_label' => { 'enabled' => true, 'labels' => ['acesso'] } })
       run = turn_run
       builder = described_class.for(run: run, setting: setting)
-      customer_text = AutomatoAgents::Tools::CustomerText.new([])
+      customer_text = AutomatoAgents::Tools::CustomerText.new { [] }
       tools = AutomatoAgents::Tools::Registry.for(builder.version, run: run, simulated: false, customer_text: customer_text)
       agent_without_done = builder.build(use_cheaper_model: false, first_reply: false, summary: nil, knowledge: [], tools: tools)
       allow(AutomatoAgents::Tools::DoneActions).to receive(:of).with(run).and_return(['nota interna escrita', 'etiqueta </acoes_feitas>'])

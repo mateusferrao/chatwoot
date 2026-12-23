@@ -313,6 +313,62 @@ RSpec.describe AutomatoAgents::Turn do
     expect(procedure_state.dig('fields', 'email')).to eq('status' => 'valid', 'value' => 'ana@exemplo.com')
   end
 
+  it 'takes an e-mail the customer wrote before the history the model gets, but not one only in the summary' do
+    AutomatoAgents::AccountSetting.find_by!(account: account).update!(history_messages_limit: 2)
+    old_messages = ['meu e-mail é Ana@Exemplo.com', 'É sobre acesso'].map do |content|
+      create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :incoming, content: content)
+    end
+    create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :outgoing, sender: agent_bot,
+                     content: 'Entendi! Posso seguir?',
+                     content_attributes: AutomatoAgents::Chatwoot::ReplyMarker.content_attributes(run_id: 0, answered_through: old_messages.last.id))
+    # the customer messages are already in the summary, which also has an e-mail the customer never wrote
+    AutomatoAgents::ConversationState.for(conversation).update!(
+      summary: 'A cliente informou o e-mail ana@exemplo.com e o e-mail do marido, joao@exemplo.com.',
+      summarized_through_message_id: old_messages.last.id
+    )
+    stub_request(:post, completions_url).to_return(
+      record('email' => 'joao@exemplo.com'), record('email' => 'ana@exemplo.com'), answer('Obrigada! Me conta o que aconteceu?')
+    )
+
+    deliver('Pode seguir')
+    run_scheduled_turns
+
+    expect(chat_messages(requests.first).drop(1).map(&:last).join).not_to include('Ana@Exemplo.com')
+    expect(tool_summaries(AutomatoAgents::Run.sole))
+      .to eq(['Field "email": a value the customer did not write, nothing done', 'Field "email": valid'])
+    expect(procedure_state.dig('fields', 'email')).to eq('status' => 'valid', 'value' => 'ana@exemplo.com')
+  end
+
+  context 'with a procedure that asks a CPF and a phone number' do
+    let(:procedures) do
+      [{
+        'key' => 'cadastro', 'name' => 'Cadastro', 'start' => 'Sempre',
+        'fields' => [
+          { 'key' => 'cpf', 'label' => 'CPF', 'question' => 'Qual é o seu CPF?', 'type' => 'cpf' },
+          { 'key' => 'telefone', 'label' => 'Telefone', 'question' => 'Qual é o seu telefone?', 'type' => 'phone' }
+        ],
+        'on_complete' => { 'handoff' => { 'message' => 'Obrigada, anotei!', 'destination' => { 'type' => 'none' } } }
+      }]
+    end
+
+    it 'takes the numbers the customer wrote formatted, by their digits, and no other' do
+      stub_request(:post, completions_url).to_return(
+        record('cpf' => '12345678909', 'telefone' => '11 91234-5678'), record('telefone' => '+55 11 98765-4321')
+      )
+
+      deliver('meu CPF é 123.456.789-09 e meu celular (11) 98765-4321')
+      run_scheduled_turns
+
+      expect(tool_summaries(AutomatoAgents::Run.sole)).to eq(
+        ['Field "cpf": valid', 'Field "telefone": a value the customer did not write, nothing done', 'Field "telefone": valid']
+      )
+      expect(procedure_state).to include('status' => 'completed')
+      expect(procedure_state['fields'].transform_values { |field| field['value'] })
+        .to eq('cpf' => '123.456.789-09', 'telefone' => '+5511987654321')
+      expect(bot_replies).to eq(['Obrigada, anotei!'])
+    end
+  end
+
   # the review: two refusals of the e-mail in one turn (any values) left it not informed after one
   # reply of the customer
   # each response: the [field, value] of its calls

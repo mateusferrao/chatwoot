@@ -22,6 +22,13 @@ class AutomatoAgents::Playground::History
     end
   end
 
+  # The content of the latest customer messages of the session, also older than the history
+  # (Tools::CustomerText), in one query.
+  def customer_contents
+    @session.messages.where(role: 'customer').reorder(id: :desc)
+            .limit(AutomatoAgents::Chatwoot::ConversationHistory::CUSTOMER_CONTENTS_LIMIT).pluck(:content).compact
+  end
+
   # The search text (Media::MessageText#search_text) of the latest customer message that has
   # any, nil without one: the context a short question is searched with.
   def last_customer_words

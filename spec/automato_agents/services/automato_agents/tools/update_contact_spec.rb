@@ -9,7 +9,7 @@ RSpec.describe AutomatoAgents::Tools::UpdateContact do
   let(:fields) { %w[email name] }
   let(:config) { AutomatoAgents::AgentTools.new('update_contact' => { 'enabled' => true, 'fields' => fields }) }
   # what the customer wrote in the conversation
-  let(:customer_text) { AutomatoAgents::Tools::CustomerText.new(['meu e-mail é ana@exemplo.com', 'sou a Ana Souza'], profile_name: contact.name) }
+  let(:customer_text) { AutomatoAgents::Tools::CustomerText.new(profile_name: contact.name) { ['meu e-mail é ana@exemplo.com', 'sou a Ana Souza'] } }
   let(:tool) { described_class.new(run: run, conversation: conversation, simulated: false, config: config, customer_text: customer_text) }
 
   before do

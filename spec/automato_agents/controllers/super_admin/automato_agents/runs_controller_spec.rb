@@ -177,19 +177,26 @@ RSpec.describe 'Super Admin automato agents runs', type: :request do
                               'Update contact "email": email of another contact, nothing saved', 'Set priority "urgent": set')
     end
 
-    it 'tells why the agent was asked again to agree its answer and its handoff, and a value the customer did not write' do
+    it 'tells why the agent was asked again to agree its answer and its handoff, a value the customer did not write and old statuses' do
       run = create_run
       run.add_step!(kind: 'guardrail', name: 'handoff_claim', output: { resposta: 'Passei para a equipe.' })
       run.add_step!(kind: 'guardrail', name: 'handoff_claim_kept', output: { resposta: 'Encaminhei para a equipe.' })
       run.add_step!(kind: 'tool_call', name: 'atualizar_contato', input: { campo: 'email', valor: 'x@exemplo.com' },
                     output: { status: 'not_in_conversation', field: 'email' })
+      # statuses of steps recorded before 2.3.2
+      run.add_step!(kind: 'tool_call', name: 'registrar_campo', input: { campo: 'email', valor: 'nao_informado' },
+                    output: { status: 'declined', field: 'email', attempts: 1, max_attempts: 2 })
+      run.add_step!(kind: 'tool_call', name: 'registrar_campo', input: { campo: 'motivo', valor: 'nao_informado' },
+                    output: { status: 'not_asked', field: 'motivo' })
 
       get "/super_admin/automato_agents/runs/#{run.id}"
 
       body = CGI.unescapeHTML(response.body)
       expect(body).to include(I18n.t('automato_agents.super_admin.runs.guardrails.handoff_claim'),
                               I18n.t('automato_agents.super_admin.runs.guardrails.handoff_claim_kept'),
-                              'Update contact "email": a value the customer did not write, nothing done')
+                              'Update contact "email": a value the customer did not write, nothing done',
+                              'Field "email": customer did not give it (1/2)', 'Field "motivo": field not asked yet, nothing recorded')
+      expect(body).not_to include('Translation missing')
     end
 
     it 'links the team page to the runs of the team' do

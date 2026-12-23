@@ -486,6 +486,9 @@ pt_BR:
           already_recorded: 'já registrado'
           unknown_tool: 'ferramenta inexistente, nada feito'
           not_in_conversation: 'valor que o cliente não escreveu, nada feito'
+          # status de steps gravados antes da 2.3.2
+          not_asked: 'campo ainda não perguntado, nada registrado'
+          declined: 'cliente não informou (%{attempts}/%{max_attempts})'
       active_version:
         none: 'Agente padrão (nenhuma versão salva)'
         version: 'Versão %{number}: %{name}'
