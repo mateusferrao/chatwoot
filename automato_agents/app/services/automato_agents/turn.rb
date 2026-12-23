@@ -44,10 +44,6 @@ class AutomatoAgents::Turn
                                                 .reorder(id: :desc).limit(@setting.history_messages_limit).to_a.reverse
   end
 
-  def human_replies
-    AutomatoAgents::Chatwoot::HumanReply.of(@conversation.messages)
-  end
-
   # trigger_message_id is the last customer message this run answers
   def start_run(last_message)
     @run = AutomatoAgents::Run.create!(
@@ -180,12 +176,9 @@ class AutomatoAgents::Turn
     raise NoLongerServedError, 'the conversation is no longer served by the team' unless still_served?
   end
 
-  # Team#serves? sees a human reply once its event paused the agent. Until that event is
-  # processed, a human reply after the last customer message of the run already means a person
-  # is answering (that event then hands the conversation off).
+  # The run shares the conversation and the team of the turn, so they are reloaded here too.
   def still_served?
-    @conversation.reload
-    @team.reload.serves?(@conversation) && !human_replies.exists?(id: (@run.trigger_message_id + 1)..)
+    @run.still_served?
   end
 
   def finish_run(status, error = nil)

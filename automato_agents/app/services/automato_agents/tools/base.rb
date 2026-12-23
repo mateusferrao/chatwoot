@@ -7,11 +7,15 @@
 # Each call is recorded as a tool_call step of the run: the arguments, the result (with
 # simulated: true in the playground) and the duration. An unexpected error is recorded in the step
 # and raised, so the turn takes its failure path. Past the tool rounds deadline, the tool is not
-# called at all (Agents::RoundGuard).
+# called at all (Agents::RoundGuard). In a conversation, each call first checks that the team
+# still answers it (Run#still_served?): once a person took over in the middle of the turn, nothing
+# is applied and the model is told so.
 class AutomatoAgents::Tools::Base < Agents::Tool
   # status: what the call did, for the trace; message: what the model reads; details: more of the
   # trace (e.g. the label applied).
   Result = Struct.new(:status, :message, :details, keyword_init: true)
+
+  attr_reader :run
 
   # run: of the turn. conversation: where the tool acts, nil in the playground. simulated: records
   # without acting (the playground). config: the AgentTools of the version.
@@ -38,10 +42,22 @@ class AutomatoAgents::Tools::Base < Agents::Tool
     true
   end
 
+  # The value a tool_call step is shown by in the trace (AutomatoAgents::RunStepsField), from the
+  # arguments of the model; nil shows the tool and its status only.
+  def self.trace_value(input)
+    input.to_h.values.join(', ')
+  end
+
+  # What a call the step output tells as applied (not refused nor invalid), in pt-BR for the
+  # agent instructions (AutomatoAgents::Tools::DoneActions), e.g. "prioridade urgent".
+  def self.done_summary(_output)
+    raise NotImplementedError, "#{name} must implement .done_summary"
+  end
+
   # ai-agents calls it with the arguments of the model, which may miss or add keys.
   def perform(_tool_context, **arguments)
     started_at = Time.current
-    result = call_tool(arguments)
+    result = @simulated || @run.still_served? ? call_tool(arguments) : not_served
     record_step(arguments, trace_output(result), started_at)
     result.message
   rescue StandardError => e
@@ -54,6 +70,26 @@ class AutomatoAgents::Tools::Base < Agents::Tool
   # Returns a Result. Acts unless @simulated.
   def call_tool(_arguments)
     raise NotImplementedError, "#{self.class.name} must implement #call_tool"
+  end
+
+  def not_served
+    Result.new(status: 'not_served', message: 'Uma pessoa da equipe assumiu a conversa: nada foi aplicado. Não chame mais ferramentas.')
+  end
+
+  def account_text(text, max_chars)
+    AutomatoAgents::Tools::AccountText.clean(text, max_chars)
+  end
+
+  # Chatwoot names the author of the activity messages of a conversation change (e.g. "set the
+  # priority to urgent") after Current.user, which is the bot itself when a bot changes the
+  # conversation through the API with its token (AccessTokenAuthHelper). The change is made as the
+  # team bot the same way, and Current.user is restored afterwards.
+  def as_team_bot
+    previous_user = Current.user
+    Current.user = @run.team.agent_bot
+    yield
+  ensure
+    Current.user = previous_user
   end
 
   def trace_output(result)

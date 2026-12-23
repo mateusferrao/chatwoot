@@ -1,0 +1,17 @@
+# Arquivos do upstream que o fork COPIOU para um arquivo próprio (a cópia fica fora do upstream e
+# não conflita no merge). Quando o upstream muda o original, a cópia fica para trás em silêncio:
+# ops/scripts/sync-upstream.sh lista no checklist os originais desta lista que mudaram, para você
+# revisar a cópia e trazer o que fizer sentido (parciais, locals, filtros, ações).
+#
+# Um caminho do upstream por linha, com um comentário dizendo onde está a cópia e o que ela muda.
+# Linhas com "#" são comentários.
+
+# Cópias:
+# - automato_agents/app/views/super_admin/automato_agents/application/index.html.erb (contagem e
+#   botão "Novo" das telas de agentes em i18n, no lugar do nome cru do recurso);
+# - automato_agents/app/views/super_admin/automato_agents/runs/index.html.erb (lista de turnos com
+#   os filtros próprios no lugar da busca).
+app/views/super_admin/application/index.html.erb
+# Cópia: automato_agents/app/views/super_admin/automato_agents/application/new.html.erb
+# (título da página "Novo" das telas de agentes em i18n)
+app/views/super_admin/application/new.html.erb

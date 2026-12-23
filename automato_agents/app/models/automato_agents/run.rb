@@ -17,6 +17,17 @@ class AutomatoAgents::Run < ApplicationRecord
     steps.create!(position: steps.maximum(:position).to_i + 1, kind: kind, **attributes)
   end
 
+  # Whether the team still answers the conversation of this run (not of the playground), read
+  # fresh: Team#serves? sees a human reply once its event paused the agent. Until that event is
+  # processed, a human reply after the last customer message of the run already means a person
+  # is answering (that event then hands the conversation off). Checked before sending the answer
+  # (AutomatoAgents::Turn) and before each action (AutomatoAgents::Tools::Base).
+  def still_served?
+    conversation.reload
+    team.reload.serves?(conversation) &&
+      !AutomatoAgents::Chatwoot::HumanReply.of(conversation.messages).exists?(id: (trigger_message_id + 1)..)
+  end
+
   private
 
   def conversation_or_playground_session

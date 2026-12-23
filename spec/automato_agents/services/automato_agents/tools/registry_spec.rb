@@ -38,8 +38,32 @@ RSpec.describe AutomatoAgents::Tools::Registry do
     expect(tools_of(version)).to eq([])
   end
 
+  it 'builds every tool on in the version, in a fixed order, leaving out the ones with nothing left to do' do
+    create(:custom_attribute_definition, account: team.account, attribute_key: 'motivo', attribute_model: :conversation_attribute)
+    version = create(
+      :automato_agents_agent_version,
+      team: team,
+      tools: {
+        'set_priority' => { 'enabled' => true, 'priorities' => ['urgent'] },
+        'update_contact' => { 'enabled' => true, 'fields' => ['email'] },
+        'set_attribute' => { 'enabled' => true, 'conversation_attributes' => ['motivo'], 'contact_attributes' => [] },
+        'private_note' => { 'enabled' => true },
+        'add_label' => { 'enabled' => true, 'labels' => ['acesso'] }
+      }
+    )
+
+    expect(tools_of(version).map(&:name)).to eq(%w[aplicar_etiqueta escrever_nota_interna definir_atributo atualizar_contato definir_prioridade])
+
+    CustomAttributeDefinition.find_by!(attribute_key: 'motivo').destroy!
+    expect(tools_of(version).map(&:name)).to eq(%w[aplicar_etiqueta escrever_nota_interna atualizar_contato definir_prioridade])
+  end
+
   it 'tells the key of a tool by the name the model calls it by' do
     expect(described_class.key_of('aplicar_etiqueta')).to eq('add_label')
+    expect(described_class.key_of('escrever_nota_interna')).to eq('private_note')
+    expect(described_class.key_of('definir_atributo')).to eq('set_attribute')
+    expect(described_class.key_of('atualizar_contato')).to eq('update_contact')
+    expect(described_class.key_of('definir_prioridade')).to eq('set_priority')
     expect(described_class.key_of('outra')).to be_nil
   end
 end

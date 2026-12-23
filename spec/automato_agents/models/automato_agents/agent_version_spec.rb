@@ -301,6 +301,114 @@ RSpec.describe AutomatoAgents::AgentVersion do
         expect(version_with(tools)).not_to be_valid, "expected #{tools.inspect} to be invalid"
       end
     end
+
+    describe 'the actions of 2.2' do
+      before do
+        create(:custom_attribute_definition, account: account, attribute_key: 'motivo', attribute_model: :conversation_attribute)
+        create(:custom_attribute_definition, account: account, attribute_key: 'email_compra', attribute_model: :contact_attribute)
+      end
+
+      def set_attribute(conversation_attributes: ['motivo'], contact_attributes: ['email_compra'], enabled: true)
+        lists = { 'conversation_attributes' => conversation_attributes, 'contact_attributes' => contact_attributes }
+        { 'set_attribute' => { 'enabled' => enabled, **lists } }
+      end
+
+      let(:all_actions) do
+        {
+          'private_note' => { 'enabled' => true },
+          **set_attribute,
+          'update_contact' => { 'enabled' => true, 'fields' => %w[email name] },
+          'set_priority' => { 'enabled' => true, 'priorities' => %w[high urgent] }
+        }
+      end
+
+      it 'saves the actions with their lists' do
+        version = create_version(tools: all_actions)
+
+        tools = version.reload.agent_tools
+        expect(tools.enabled_tools).to eq(%w[private_note set_attribute update_contact set_priority])
+        expect(tools).to have_attributes(conversation_attributes: ['motivo'], contact_attributes: ['email_compra'],
+                                         contact_fields: %w[email name], priorities: %w[high urgent])
+      end
+
+      it 'rejects attribute keys the account does not have with the model of their list, on or off' do
+        create(:custom_attribute_definition, attribute_key: 'de_outra_conta', attribute_model: :conversation_attribute)
+
+        version = version_with(set_attribute(conversation_attributes: %w[motivo email_compra de_outra_conta], contact_attributes: ['quantidade']))
+        expect(version).not_to be_valid
+        expect(version.errors[:tools]).to contain_exactly(
+          'have conversation attributes that are not of the account of the version: email_compra, de_outra_conta',
+          'have contact attributes that are not of the account of the version: quantidade'
+        )
+
+        version = version_with(set_attribute(enabled: false, conversation_attributes: ['apagado'], contact_attributes: []))
+        expect(version).not_to be_valid
+        expect(version.errors[:tools]).to eq(['have conversation attributes that are not of the account of the version: apagado'])
+      end
+
+      it 'rejects a key chosen both for the conversation and for the contact' do
+        create(:custom_attribute_definition, account: account, attribute_key: 'motivo', attribute_model: :contact_attribute)
+
+        version = version_with(set_attribute(contact_attributes: %w[motivo email_compra]))
+
+        expect(version).not_to be_valid
+        expect(version.errors[:tools]).to eq(['have attributes chosen both for the conversation and for the contact: motivo'])
+      end
+
+      it 'rejects contact fields and priorities out of their sets' do
+        version = version_with(
+          'update_contact' => { 'enabled' => true, 'fields' => %w[email phone_number] },
+          'set_priority' => { 'enabled' => false, 'priorities' => %w[urgent critical] }
+        )
+
+        expect(version).not_to be_valid
+        expect(version.errors[:tools]).to contain_exactly(
+          'have contact fields the agent cannot update: phone_number', 'have invalid priorities: critical'
+        )
+      end
+
+      it 'requires something in the list of an action while it is on' do
+        version = version_with(
+          **set_attribute(conversation_attributes: [], contact_attributes: []),
+          'update_contact' => { 'enabled' => true, 'fields' => [] },
+          'set_priority' => { 'enabled' => true, 'priorities' => [] }
+        )
+
+        expect(version).not_to be_valid
+        expect(version.errors[:tools]).to contain_exactly(
+          'need at least one attribute in "Set attribute" while it is on',
+          'need at least one field in "Update contact" while it is on',
+          'need at least one priority in "Set priority" while it is on'
+        )
+        off = { 'enabled' => false }
+        expect(version_with('set_attribute' => off, 'update_contact' => off, 'set_priority' => off, 'private_note' => off)).to be_valid
+      end
+
+      it 'rejects a shape out of the schema' do
+        invalid = [
+          { 'private_note' => { 'enabled' => true, 'max' => 10 } },
+          { 'private_note' => {} },
+          set_attribute(conversation_attributes: 'motivo'),
+          set_attribute(conversation_attributes: %w[motivo motivo]),
+          set_attribute(contact_attributes: ['']),
+          { 'update_contact' => { 'enabled' => true, 'fields' => %w[email name email] } },
+          { 'update_contact' => { 'enabled' => true, 'fields' => [1] } },
+          { 'set_priority' => { 'enabled' => true, 'priorities' => %w[low medium high urgent low] } },
+          { 'set_priority' => [{ 'enabled' => true }] }
+        ]
+
+        invalid.each do |tools|
+          expect(version_with(tools)).not_to be_valid, "expected #{tools.inspect} to be invalid"
+        end
+      end
+
+      it 'is not restored once one of its attributes left the account' do
+        version = create_version(tools: all_actions)
+        CustomAttributeDefinition.find_by!(account: account, attribute_key: 'email_compra').destroy!
+
+        expect { version.restore!(author: super_admin) }.to raise_error(ActiveRecord::RecordInvalid, /email_compra/)
+      end
+    end
   end
 
   describe '#restore!' do

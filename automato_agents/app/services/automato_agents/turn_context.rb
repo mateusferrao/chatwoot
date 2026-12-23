@@ -4,7 +4,8 @@
 # (Chatwoot::ConversationHistory), within the account history limit. Bringing the summary up to
 # date is an AI call of its own, with the account cheaper model, recorded in the run; so is the
 # embedding of the knowledge search. The agent gets the tools on in the same version, acting on
-# the conversation (AutomatoAgents::Tools::Registry). Its answer is delivered by the handoff rules
+# the conversation (AutomatoAgents::Tools::Registry), with the actions it already did there in
+# earlier turns (Agents::Builder). Its answer is delivered by the handoff rules
 # of that version (AutomatoAgents::Handoff).
 class AutomatoAgents::TurnContext
   # messages: the unanswered customer messages the turn answers, oldest first
@@ -58,8 +59,9 @@ class AutomatoAgents::TurnContext
     @conversation_state ||= AutomatoAgents::ConversationState.for(@run.conversation)
   end
 
-  # The greeting guide only applies before the team bot first answers the conversation.
+  # The greeting guide only applies before the team bot first answers the conversation (its
+  # private notes are not answers).
   def first_reply?
-    !@run.conversation.messages.outgoing.exists?(sender_type: 'AgentBot', sender_id: @run.team.agent_bot_id)
+    !@run.conversation.messages.outgoing.exists?(private: false, sender_type: 'AgentBot', sender_id: @run.team.agent_bot_id)
   end
 end

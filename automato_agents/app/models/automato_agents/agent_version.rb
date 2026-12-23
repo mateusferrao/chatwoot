@@ -53,7 +53,7 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
                  },
                  attribute_resolver: ->(version) { version.slice(:handoff_rules, :tools) }
   validate :handoff_rules_complete, if: -> { AutomatoAgents::HandoffRules.valid_shape?(handoff_rules) }
-  validate :tools_labels_of_account, if: -> { AutomatoAgents::AgentTools.valid_shape?(tools) }
+  validate :tools_of_account, if: -> { AutomatoAgents::AgentTools.valid_shape?(tools) }
 
   before_validation :assign_account, on: :create
   before_create :assign_number
@@ -117,16 +117,9 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
     destination['id'].present? && destinations.exists?(id: destination['id'])
   end
 
-  # add_label applies only labels of the account, so it needs at least one when it is on. The
-  # labels are checked on or off, so no label that never applies is stored. Without a team the
-  # version has no account, and the team is already required.
-  def tools_labels_of_account
-    labels = agent_tools.labels
-    errors.add(:tools, :labels_blank) if agent_tools.enabled?('add_label') && labels.empty?
-    return if account.nil? || labels.empty?
-
-    missing = labels - account.labels.where(title: labels).pluck(:title)
-    errors.add(:tools, :labels_not_found, labels: missing.join(', ')) if missing.any?
+  # The values each tool may apply (AutomatoAgents::AgentToolsValidator).
+  def tools_of_account
+    AutomatoAgents::AgentToolsValidator.validate(self)
   end
 
   def assign_account

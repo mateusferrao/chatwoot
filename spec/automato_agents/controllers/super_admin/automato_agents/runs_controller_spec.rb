@@ -158,6 +158,25 @@ RSpec.describe 'Super Admin automato agents runs', type: :request do
                               'Apply label "acesso": error (ActiveRecord::ActiveRecordError)')
     end
 
+    it 'shows the calls of the actions of 2.2 by what tells them apart, without the text of a note' do
+      run = create_run
+      run.add_step!(kind: 'tool_call', name: 'escrever_nota_interna', input: { nota: 'Motivo: reembolso' }, output: { status: 'written', chars: 17 })
+      run.add_step!(kind: 'tool_call', name: 'definir_atributo', input: { atributo: 'email_compra', valor: 'ana@exemplo.com' },
+                    output: { status: 'saved', attribute: 'email_compra', owner: 'contact', value: 'ana@exemplo.com' })
+      run.add_step!(kind: 'tool_call', name: 'definir_atributo', input: { atributo: 'quantidade', valor: 'dois' },
+                    output: { status: 'invalid_value', attribute: 'quantidade' })
+      run.add_step!(kind: 'tool_call', name: 'atualizar_contato', input: { campo: 'email', valor: 'ana@exemplo.com' },
+                    output: { status: 'email_taken', field: 'email' })
+      run.add_step!(kind: 'tool_call', name: 'definir_prioridade', input: { prioridade: 'urgent' }, output: { status: 'set', priority: 'urgent' })
+
+      get "/super_admin/automato_agents/runs/#{run.id}"
+
+      body = CGI.unescapeHTML(response.body)
+      expect(body).to include('Write private note: written', 'Set attribute "email_compra": saved',
+                              'Set attribute "quantidade": invalid value, nothing saved',
+                              'Update contact "email": email of another contact, nothing saved', 'Set priority "urgent": set')
+    end
+
     it 'links the team page to the runs of the team' do
       get "/super_admin/automato_agents/teams/#{team.id}"
 

@@ -1,0 +1,9 @@
+<%# The Super Admin new page (app/views/super_admin/application/new.html.erb) with its title named in
+    i18n (automato_agents.super_admin.new_resource), in place of the raw resource name. %>
+<% content_for(:title) { t("automato_agents.super_admin.new_resource.#{controller_name}") } %>
+
+<%= render "page_header",
+           title: content_for(:title),
+           back: (display_resource_name(page.resource_name) if existing_action?(page.resource_name, :index)) %>
+
+<%= render "form", page: page %>

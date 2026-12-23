@@ -403,6 +403,20 @@ RSpec.describe AutomatoAgents::Playground::Turn do
       expect(agent_messages.map(&:content)).to eq([agent_reply])
       expect(JSON.parse(agent_requests.first.body)['tools'].sole.dig('function', 'name')).to eq('aplicar_etiqueta')
     end
+
+    it 'tells the agent of the next turn of the session the actions simulated in the earlier ones' do
+      stub_request(:post, completions_url).to_return(
+        { status: 200, body: tool_call_body.to_json, headers: { 'Content-Type' => 'application/json' } },
+        { status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      )
+      customer_writes('Não consigo acessar o curso')
+      run_turn
+      customer_writes('E agora?')
+      run_turn
+
+      instructions = chat_messages_sent(agent_requests.last).first.last
+      expect(instructions).to include("<acoes_feitas>\n- etiqueta acesso\n</acoes_feitas>")
+    end
   end
 
   describe 'failures' do
