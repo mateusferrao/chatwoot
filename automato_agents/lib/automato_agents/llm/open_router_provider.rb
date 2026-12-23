@@ -14,14 +14,22 @@ class AutomatoAgents::Llm::OpenRouterProvider
   # - Chat calls (#context): with one retry after at most RETRY_MAX_INTERVAL,
   #   (20 + 20) x 2 + 5 = 85 s per call. A turn makes the answer call and, when the conversation
   #   summary is updated (Conversations::Summarizer), a summary call first: ~170 s in the worst case.
-  # - Tool rounds (Agents::Execution): an agent with tools makes up to MAX_TOOL_ROUNDS (2) more
+  # - Tool rounds (Agents::Execution): an agent with tools makes up to MAX_TOOL_ROUNDS (5) more
   #   answer calls, one after each response that calls a tool. Once TOOL_ROUNDS_DEADLINE (170 s)
   #   has passed since the run started, no tool call runs (whatever the tool name, an unknown one
-  #   too) and no request after the first starts: Agents::RoundGuard raises from the chat hooks and
-  #   the turn fails. So the last of these calls starts before 170 s and ends by 170 + 85 = 255 s,
-  #   plus the milliseconds of the tool itself (database writes). The run starts right after the
-  #   lock is taken, and the deadline uses the wall clock, like MEDIA_TIME_BUDGET. Without tools,
-  #   nothing changes: one answer call.
+  #   too) and no other tool round starts: Agents::RoundGuard raises from the chat hooks. So the
+  #   last tool round starts before 170 s and ends by 170 + 85 = 255 s.
+  # - Final answer: when the model still calls tools after the rounds, or the deadline stopped them,
+  #   one more answer call where no tool may be called. It starts only before FINAL_ANSWER_DEADLINE
+  #   (200 s; checked by Execution and again by the guard in the request hook), so it ends by
+  #   200 + 85 = 285 s, 15 s under the lock, plus the milliseconds of the tools themselves and of
+  #   recording the calls (database writes). Past 200 s the turn fails as before, which only sends
+  #   the fallback message and hands off. The run starts right after the lock is taken, and the
+  #   deadlines use the wall clock, like MEDIA_TIME_BUDGET. Without tools, nothing changes: one
+  #   answer call. The fields of a form procedure are recorded within these rounds too; once its
+  #   required fields are done, no other call starts (Agents::ProcedureCompletedSignal), not even the
+  #   final answer, and the code completes the turn with database writes and the handoff message
+  #   (milliseconds).
   # - Media calls (#media_context, AutomatoAgents::Media::Converter): no retry, (30 + 30) = 60 s
   #   per call. No conversion starts once Media::TurnInput::MEDIA_TIME_BUDGET (20 s) has passed,
   #   so the media of a turn take at most ~20 + 60 = 80 s, whatever the number of attachments,
@@ -31,8 +39,9 @@ class AutomatoAgents::Llm::OpenRouterProvider
   #   AutomatoAgents::Knowledge::Search): no retry, (5 + 5) = 10 s; on a failure the search falls
   #   back to full text and the turn goes on. Its two queries take well under a second (~0.4 s
   #   measured for a team of 2,000 chunks that almost all match).
-  # Together, ~261 s in the very worst case, ~39 s under the lock: summary, media, search and the
-  # first answer call (85 + 80 + 10 + 85); a turn that ends with a tool round ends by ~255 s.
+  # Together, ~285 s in the very worst case, ~15 s under the lock: a turn that ends with the final
+  # answer call. Without one, summary, media, search and the first answer call take up to
+  # ~261 s (85 + 80 + 10 + 85), and a turn that ends with a tool round ends by ~255 s.
   # Caveats: on S3 (not production, which keeps files on local disk) a stalled read adds up to
   # 60 s and passes the lock; and the read timeout restarts on every chunk read, so a server that
   # keeps trickling bytes can outlast it.

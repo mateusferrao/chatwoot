@@ -3,7 +3,8 @@
 # (AutomatoAgents::Playground::Turn), recorded as runs like the real ones. Nothing of it is created
 # in the account CRM (no inbox, contact, conversation nor message of the core), and nothing is
 # sent to WhatsApp. A handoff is only simulated: the session records the rule and takes no more
-# messages. Sessions are not destroyed, so their trail stays.
+# messages. Sessions are not destroyed, so their trail stays. The progress of the form procedure of
+# the version is kept in procedure_state, as a conversation keeps it in its ConversationState.
 class AutomatoAgents::PlaygroundSession < ApplicationRecord
   belongs_to :account
   belongs_to :team, class_name: 'AutomatoAgents::Team', inverse_of: :playground_sessions

@@ -5,36 +5,83 @@
 #
 # An agent without tools answers in one provider request. With tools (AutomatoAgents::Tools), each
 # response that calls tools is followed by another request with their results, up to
-# MAX_TOOL_ROUNDS; a model that keeps calling tools fails the run (Agents::Runner::MaxTurnsExceeded).
-# The RoundGuard stops the run before any tool call or later request once TOOL_ROUNDS_DEADLINE has
-# passed, or once a call failed to be recorded. Both bounds keep the turn within the conversation
-# lock (see the time budget in AutomatoAgents::Llm::OpenRouterProvider). The tool calls record
-# their own tool_call steps, between the llm_call steps.
+# MAX_TOOL_ROUNDS (enough for a model that calls the five actions one per response), while
+# TOOL_ROUNDS_DEADLINE has not passed. The RoundGuard stops the run before any tool call or later
+# request once that deadline has passed, or once a call failed to be recorded. A model that used up
+# the rounds, or the time for them, gets one final request where no tool may be called
+# (ContextRunner#final_answer; a tool call of its last response stopped by the deadline gets a
+# result saying so), recorded after a tool_rounds_limit step, so the actions never make the turn
+# fail; that request only starts before FINAL_ANSWER_DEADLINE, otherwise the run fails as before.
+# These bounds keep the turn within the conversation lock (see the time budget in
+# AutomatoAgents::Llm::OpenRouterProvider). The tool calls record their own tool_call steps,
+# between the llm_call steps.
+#
+# With an open form procedure (procedure: its Procedures::Progress), the fields the agent records
+# count in the same rounds (a customer who gives several fields in one message fits even when the
+# model records them one per response). Once every required field is done, the other calls of
+# that response still run, and the run ends before the next request (Agents::ProcedureCompletedSignal),
+# and also when that was the last round or the deadline passed: the code completes the turn, with
+# no answer of the model (no final answer either).
 class AutomatoAgents::Agents::Execution
-  # The requests after the first that a turn with tools may make.
-  MAX_TOOL_ROUNDS = 2
-  # Seconds since the run started after which no tool call runs and no request after the first starts.
+  # The requests after the first that a turn with tools may make before the final answer.
+  MAX_TOOL_ROUNDS = 5
+  # Seconds since the run started after which no tool call runs and no request after the first
+  # starts, but the final answer.
   TOOL_ROUNDS_DEADLINE = 170
+  # Seconds since the run started after which the final answer does not start either: it ends by
+  # 200 + 85 = 285 s, within the conversation lock of 300 s (Llm::OpenRouterProvider).
+  FINAL_ANSWER_DEADLINE = 200
+  # The errors that end the tool rounds, followed by the final answer while there is time.
+  FINAL_ANSWER_CAUSES = {
+    ::Agents::Runner::MaxTurnsExceeded => 'max_tool_rounds', AutomatoAgents::Agents::ToolRoundsDeadlineError => 'deadline'
+  }.freeze
+  # The errors that end the run once every required field of the procedure is done, not a failure then.
+  PROCEDURE_STOPS = [
+    AutomatoAgents::Agents::ProcedureCompletedSignal, ::Agents::Runner::MaxTurnsExceeded, AutomatoAgents::Agents::ToolRoundsDeadlineError
+  ].freeze
 
-  def initialize(run:, llm_context:)
+  # procedure: the open Procedures::Progress of the turn, nil without one.
+  def initialize(run:, llm_context:, procedure: nil)
     @run = run
     @llm_context = llm_context
+    @procedure = procedure
   end
 
   # input: the text of the customer messages the turn answers; history_entries: the
   # conversation_history before them. Returns the agent output (the JSON of Agents::Reply), once
-  # its calls are recorded; raises the error of the run, or Turn::BlankTextError without output.
+  # its calls are recorded, or nil once every required field of the procedure is done (the caller
+  # completes it); raises the error of the run, or Turn::BlankTextError without output.
   def output(agent, input, history_entries)
-    @guard = AutomatoAgents::Agents::RoundGuard.new(@run)
+    @guard = AutomatoAgents::Agents::RoundGuard.new(@run, procedure: @procedure)
+    @runner = AutomatoAgents::Llm::ContextRunner.new(@llm_context, guard: @guard)
     result = run_agent(agent, input, history_entries)
     raise @guard.recording_error if @guard.recording_error
-    raise result.error if result.error
-    raise AutomatoAgents::Turn::BlankTextError, 'the agent returned no text' if result.output.blank?
+    return if procedure_completing?(result.error)
 
-    result.output
+    output = result.error ? final_answer(result.error, agent, input) : result.output
+    raise AutomatoAgents::Turn::BlankTextError, 'the agent returned no text' if output.blank?
+
+    output
   end
 
   private
+
+  # The tool rounds, or the time for them, ran out (the model kept calling tools): one more request
+  # where no tool may be called, while FINAL_ANSWER_DEADLINE allows it. Any other error, or no time
+  # left, fails the run as before.
+  def final_answer(error, agent, input)
+    reason = FINAL_ANSWER_CAUSES.find { |cause, _reason| error.is_a?(cause) }&.last
+    raise error unless reason && Time.current - @run.started_at < FINAL_ANSWER_DEADLINE
+
+    @run.add_step!(kind: 'tool_rounds_limit', name: 'final_answer', output: { reason: reason, max_tool_rounds: MAX_TOOL_ROUNDS })
+    @guard.final_answer!
+    started_at = Time.current
+    response = @runner.final_answer
+    record_llm_call(input, agent.model, response, started_at)
+    raise @guard.recording_error if @guard.recording_error
+
+    response.parsed
+  end
 
   def run_agent(agent, input, history_entries)
     request_started_at = Time.current
@@ -43,7 +90,7 @@ class AutomatoAgents::Agents::Execution
       record_llm_call(input, called_model, response, request_started_at)
     end
 
-    AutomatoAgents::Llm::ContextRunner.new(@llm_context, guard: @guard).run(
+    @runner.run(
       agent, input,
       context: { conversation_history: history_entries },
       registry: { agent.name => agent },
@@ -54,6 +101,10 @@ class AutomatoAgents::Agents::Execution
 
   def max_turns(agent)
     agent.tools.empty? ? 1 : 1 + MAX_TOOL_ROUNDS
+  end
+
+  def procedure_completing?(error)
+    @procedure&.completing? && (error.nil? || PROCEDURE_STOPS.any? { |stop| error.is_a?(stop) })
   end
 
   # Called by ai-agents right after each response (agent_thinking right before each request).

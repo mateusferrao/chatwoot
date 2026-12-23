@@ -497,6 +497,77 @@ RSpec.describe 'Super Admin automato agents agent versions', type: :request do
       end
     end
 
+    describe 'form procedure' do
+      let(:chatwoot_team) { create(:team, account: account, name: 'Diana') }
+      let(:procedures) do
+        data = JSON.parse(Rails.root.join('docs/fork/agentes/exemplos/filtro-inicial-bettina.json').read)
+        data.first['on_complete']['handoff']['destination'] = { 'type' => 'team', 'id' => chatwoot_team.id }
+        data
+      end
+
+      before do
+        %w[acesso pagamento cancelamento conteudo compra].each { |title| create(:label, account: account, title: title) }
+      end
+
+      it 'creates a version with the procedure typed as JSON' do
+        create_version(team_id: team.id, display_name: 'Ana', procedures: JSON.pretty_generate(procedures))
+
+        version = AutomatoAgents::AgentVersion.sole
+        expect(response).to redirect_to("/super_admin/automato_agents/agent_versions/#{version.id}")
+        expect(version.procedures).to eq(procedures)
+      end
+
+      it 'creates a version without a procedure from a blank text' do
+        create_version(team_id: team.id, display_name: 'Ana', procedures: '')
+
+        expect(AutomatoAgents::AgentVersion.sole.procedures).to eq([])
+      end
+
+      it 'shows text that is not JSON, and a procedure out of shape, on the form with 422, keeping the text' do
+        create_version(team_id: team.id, display_name: 'Ana', procedures: '[{"key": "filtro",')
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        body = CGI.unescapeHTML(response.body)
+        expect(body).to include('Form procedure is not valid JSON: check the quotes, commas and brackets', '[{"key": "filtro",')
+
+        procedures.first['fields'].first['type'] = 'select'
+        create_version(team_id: team.id, display_name: 'Ana', procedures: procedures.to_json)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(CGI.unescapeHTML(response.body)).to include('Form procedure at [0].fields[0].type: must be one of: email, phone, cpf, text, choice')
+        expect(AutomatoAgents::AgentVersion.count).to eq(0)
+      end
+
+      it 'shows the procedure of a version readably' do
+        version = save_version(procedures: procedures)
+
+        get "/super_admin/automato_agents/agent_versions/#{version.id}"
+
+        body = CGI.unescapeHTML(response.body)
+        expect(body).to include(
+          'Filtro inicial', 'E-mail de compra', 'Motivo do contato', 'Cancelamento ou reembolso (cancelamento)', 'up to 300 characters',
+          'Label by option of "motivo"', 'financeiro → pagamento', 'outro → no label', 'Priority by option of "motivo"', 'cancelamento → High',
+          'E-mail of the contact from "email"', 'Primeiro contato em: {{primeiro_contato}}', "Handoff to: #{chatwoot_team.name}, with the message:",
+          'Obrigada, anotei tudo!'
+        )
+      end
+
+      it 'prefills the procedure of the active version as JSON and restores it' do
+        old = save_version(procedures: procedures)
+        save_version
+
+        get "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}"
+        expect(response.body).to include('name="automato_agents_agent_version[procedures]"')
+        expect(response.body).not_to include('filtro_inicial')
+
+        post "/super_admin/automato_agents/agent_versions/#{old.id}/restore"
+        expect(AutomatoAgents::AgentVersion.order(:id).last.procedures).to eq(procedures)
+
+        get "/super_admin/automato_agents/agent_versions/new?team_id=#{team.id}"
+        expect(CGI.unescapeHTML(response.body)).to include('"key": "filtro_inicial"')
+      end
+    end
+
     it 'lists the versions in the navigation' do
       get '/super_admin/automato_agents/agent_versions'
 

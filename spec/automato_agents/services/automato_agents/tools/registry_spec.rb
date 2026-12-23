@@ -31,6 +31,38 @@ RSpec.describe AutomatoAgents::Tools::Registry do
     expect(tools.sole.name).to eq('aplicar_etiqueta')
   end
 
+  describe 'with an open procedure' do
+    let(:on_complete) { { 'handoff' => { 'message' => 'Passei.', 'destination' => { 'type' => 'none' } } } }
+    let(:version) do
+      procedure = {
+        'key' => 'filtro', 'name' => 'Filtro', 'start' => 'Sempre',
+        'fields' => [{ 'key' => 'email', 'label' => 'E-mail', 'question' => 'E-mail?', 'type' => 'email' }],
+        'on_complete' => on_complete
+      }
+      create(:automato_agents_agent_version, team: team, procedures: [procedure], tools: { 'private_note' => { 'enabled' => true } })
+    end
+    let(:session) { create(:automato_agents_playground_session, team: team, agent_version: version) }
+    let(:progress) { AutomatoAgents::Procedures::Progress.new(AutomatoAgents::Procedure.of(version), session) }
+
+    def tool_classes
+      described_class.for(version, run: run, conversation: conversation, simulated: false, procedure: progress).map(&:class)
+    end
+
+    it 'keeps the private note of the model when the procedure writes no note' do
+      expect(tool_classes).to contain_exactly(AutomatoAgents::Tools::PrivateNote, AutomatoAgents::Tools::RecordField)
+    end
+
+    context 'when the procedure writes its own note' do
+      let(:on_complete) do
+        { 'note_template' => 'E-mail: {{email}}', 'handoff' => { 'message' => 'Passei.', 'destination' => { 'type' => 'none' } } }
+      end
+
+      it 'leaves out the private note of the model' do
+        expect(tool_classes).to eq([AutomatoAgents::Tools::RecordField])
+      end
+    end
+  end
+
   it 'leaves out apply label once none of its labels is left in the account' do
     version = create(:automato_agents_agent_version, team: team, tools: { 'add_label' => { 'enabled' => true, 'labels' => ['acesso'] } })
     Label.find_by!(account: team.account, title: 'acesso').destroy!

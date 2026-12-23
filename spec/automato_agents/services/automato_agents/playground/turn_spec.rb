@@ -419,6 +419,65 @@ RSpec.describe AutomatoAgents::Playground::Turn do
     end
   end
 
+  describe 'form procedure' do
+    let(:chatwoot_team) { create(:team, account: account) }
+    let(:version) do
+      %w[acesso pagamento cancelamento conteudo compra].each { |title| create(:label, account: account, title: title) }
+      data = JSON.parse(Rails.root.join('docs/fork/agentes/exemplos/filtro-inicial-bettina.json').read)
+      data.first['on_complete']['handoff']['destination'] = { 'type' => 'team', 'id' => chatwoot_team.id }
+      create(:automato_agents_agent_version, team: team, procedures: data)
+    end
+
+    def record(fields)
+      calls = fields.map do |field, value|
+        arguments = { campo: field, valor: value }.to_json
+        { id: "call_#{SecureRandom.hex(4)}", type: 'function', function: { name: 'registrar_campo', arguments: arguments } }
+      end
+      message = { role: 'assistant', content: nil, tool_calls: calls }
+      body = response_body.deep_merge(choices: [{ index: 0, finish_reason: 'tool_calls', message: message }])
+      { status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' } }
+    end
+
+    before do
+      stub_request(:post, completions_url).to_return(
+        record('email' => 'ana@exemplo.com'), { status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' } },
+        record('motivo' => 'Cancelamento ou reembolso', 'resumo' => 'Quer o reembolso do curso.')
+      )
+      customer_writes('ana@exemplo.com')
+      run_turn
+    end
+
+    it 'keeps the progress in the session from turn to turn, touching nothing in the CRM' do
+      email = { 'status' => 'valid', 'value' => 'ana@exemplo.com' }
+      # the reply asked the next field, as in a conversation
+      expect(session.reload.procedure_state).to include('status' => 'active', 'fields' => { 'email' => email, 'motivo' => { 'asked' => true } })
+
+      customer_writes('Quero cancelar, comprei o curso errado e quero o reembolso.')
+      expect { run_turn }.not_to(change { [ActsAsTaggableOn::Tagging.count, Message.count, Contact.count, Conversation.count] })
+
+      expect(AutomatoAgents::Run.order(:id).last.status).to eq('succeeded')
+      expect(agent_requests.size).to eq(3)
+      expect(session.reload.procedure_state).to include('status' => 'completed')
+    end
+
+    it 'simulates the actions and the handoff of the completed procedure' do
+      customer_writes('Quero cancelar, comprei o curso errado e quero o reembolso.')
+      run_turn
+
+      run = AutomatoAgents::Run.order(:id).last
+      expect(run.steps.where(kind: 'tool_call').order(:position).map { |step| [step.name, step.output['status'], step.output['simulated']] }).to eq(
+        [['registrar_campo', 'valid', true], ['registrar_campo', 'valid', true], ['aplicar_etiqueta', 'applied', true],
+         ['escrever_nota_interna', 'written', true], ['definir_prioridade', 'set', true], ['atualizar_contato', 'updated', true]]
+      )
+      expect(run.steps.find_by!(kind: 'handoff').output).to eq(
+        'rule' => 'procedure_completed', 'message' => version.procedures.first.dig('on_complete', 'handoff', 'message'),
+        'destination' => { 'type' => 'team', 'id' => chatwoot_team.id }, 'simulated' => true
+      )
+      expect(agent_messages.last.content).to eq('Obrigada, anotei tudo! Já passei seu atendimento para a nossa equipe, que vai continuar por aqui.')
+      expect(session.reload).to have_attributes(handed_off_rule: 'procedure_completed', accepts_messages?: false)
+    end
+  end
+
   describe 'failures' do
     it 'fails the run and writes the fallback message, with nothing handed off' do
       stub_request(:post, completions_url).to_return(status: 500, body: { error: { message: 'upstream down' } }.to_json,

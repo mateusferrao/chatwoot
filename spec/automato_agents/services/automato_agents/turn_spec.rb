@@ -1651,43 +1651,125 @@ RSpec.describe AutomatoAgents::Turn do
       expect(conversation.reload.label_list).to contain_exactly('vip', 'pagamento')
     end
 
-    it 'fails the turn when the model only calls tools, past the tool rounds' do
+    describe 'once the model used up the tool rounds calling one tool per response' do
+      let(:rounds) { 1 + AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS }
+
+      before do
+        save_version_with_labels
+        stub_request(:post, completions_url).to_return(*Array.new(rounds) { tool_call_response('acesso') }, json_response)
+        deliver('Não consigo acessar')
+        run_scheduled_turns
+      end
+
+      it 'asks for a final answer where no tool may be called, with the calls and their results' do
+        requests = a_list_of_requests
+        expect(requests.size).to eq(rounds + 1)
+        # RubyLLM sends no tools to OpenRouter with tool_choice none; the response format stays
+        final_request = JSON.parse(requests.last.body)
+        expect(final_request).to include('tool_choice' => 'none', 'response_format' => include('type' => 'json_schema'))
+        expect(final_request).not_to have_key('tools')
+        expect(final_request['messages'].last).to include('role' => 'tool')
+      end
+
+      it 'answers the customer and succeeds, recording the limit and applying the repeated call once' do
+        run = AutomatoAgents::Run.sole
+        expect(run).to have_attributes(status: 'succeeded', error_class: nil)
+        expect(run.steps.map(&:kind)).to eq((%w[llm_call tool_call] * rounds) + %w[tool_rounds_limit llm_call message_sent])
+        expect(run.steps.where(kind: 'tool_call').order(:position).map { |step| step.output['status'] })
+          .to eq(['applied'] + (['duplicate'] * (rounds - 1)))
+        expect(run.steps.find_by!(kind: 'tool_rounds_limit').output)
+          .to eq('reason' => 'max_tool_rounds', 'max_tool_rounds' => AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS)
+        expect(AutomatoAgents::UsageEntry.where(run: run).count).to eq(rounds + 1)
+        expect(conversation.reload).to have_attributes(label_list: ['acesso'], status: 'pending')
+        expect(bot_replies.map(&:content)).to eq([agent_reply])
+      end
+    end
+
+    it 'fails the turn when the final answer has no JSON either' do
       save_version_with_labels
       stub_request(:post, completions_url).to_return { tool_call_response('acesso') }
 
       deliver('Não consigo acessar')
       run_scheduled_turns
 
-      expect(a_list_of_requests.size).to eq(1 + AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS)
+      expect(a_list_of_requests.size).to eq(2 + AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS)
       run = AutomatoAgents::Run.sole
-      expect(run).to have_attributes(status: 'failed', error_class: 'Agents::Runner::MaxTurnsExceeded')
-      expect(run.steps.map(&:kind)).to eq(%w[llm_call tool_call llm_call tool_call llm_call tool_call error])
-      expect(AutomatoAgents::UsageEntry.where(run: run).count).to eq(3)
+      expect(run).to have_attributes(status: 'failed', error_class: 'AutomatoAgents::Turn::BlankTextError')
+      expect(run.steps.map(&:kind).last(3)).to eq(%w[tool_rounds_limit llm_call error])
       expect(bot_replies.map(&:content)).to eq([fallback_message])
       expect(conversation.reload).to have_attributes(status: 'open', assignee_agent_bot_id: nil)
+    end
+
+    it 'fails as before, without the final answer, when the tool rounds ran out past the final answer deadline' do
+      save_version_with_labels
+      rounds = 1 + AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS
+      stub_request(:post, completions_url).to_return { tool_call_response('acesso') }
+      calls = 0
+      # the tools of the last round run past the deadline of the final answer
+      allow(AutomatoAgents::Tools::Registry).to receive(:for).and_wrap_original do |registry_for, *arguments, **options|
+        registry_for.call(*arguments, **options).each do |tool|
+          allow(tool).to receive(:perform).and_wrap_original do |perform, *perform_arguments, **perform_options|
+            calls += 1
+            travel((AutomatoAgents::Agents::Execution::FINAL_ANSWER_DEADLINE + 1).seconds) if calls == rounds
+            perform.call(*perform_arguments, **perform_options)
+          end
+        end
+      end
+
+      deliver('Não consigo acessar')
+      run_scheduled_turns
+
+      expect(a_list_of_requests.size).to eq(rounds)
+      run = AutomatoAgents::Run.sole
+      expect(run).to have_attributes(status: 'failed', error_class: 'Agents::Runner::MaxTurnsExceeded')
+      expect(run.steps.map(&:kind).last(2)).to eq(%w[tool_call error])
+      expect(bot_replies.map(&:content)).to eq([fallback_message])
     end
 
     # a tool the model calls by a name not registered (as Gemini sometimes prefixes it) runs nothing,
     # and RubyLLM would answer it with an error and make the next request all the same
     %w[aplicar_etiqueta default_api:aplicar_etiqueta].each do |tool_name|
-      it "calls no tool and makes no more requests once the tool rounds deadline has passed, failing the turn (#{tool_name})" do
+      it "calls no tool once the tool rounds deadline has passed and asks for the final answer, telling the call did not run (#{tool_name})" do
         save_version_with_labels
+        responses = [tool_call_response('acesso', name: tool_name), json_response]
         stub_request(:post, completions_url).to_return do
-          # the request answers just after the deadline (travel drops the fraction of a second)
-          travel((AutomatoAgents::Agents::Execution::TOOL_ROUNDS_DEADLINE + 1).seconds)
-          tool_call_response('acesso', name: tool_name)
+          # the first request answers just after the deadline (travel drops the fraction of a second)
+          travel((AutomatoAgents::Agents::Execution::TOOL_ROUNDS_DEADLINE + 1).seconds) if responses.size == 2
+          responses.shift
         end
 
         deliver('Não consigo acessar')
         run_scheduled_turns
 
-        expect(a_list_of_requests.size).to eq(1)
+        requests = a_list_of_requests
+        final_request = JSON.parse(requests.last.body)
+        expect(final_request).to include('tool_choice' => 'none')
+        expect(final_request['messages'].last).to include('role' => 'tool', 'content' => AutomatoAgents::Llm::ContextRunner::SKIPPED_TOOL_RESULT)
         expect(conversation.reload.label_list).to be_empty
         run = AutomatoAgents::Run.sole
-        expect(run).to have_attributes(status: 'failed', error_class: 'AutomatoAgents::Agents::ToolRoundsDeadlineError')
-        expect(run.steps.map(&:kind)).to eq(%w[llm_call error])
-        expect(bot_replies.map(&:content)).to eq([fallback_message])
+        expect(run).to have_attributes(status: 'succeeded', error_class: nil)
+        expect(run.steps.map(&:kind)).to eq(%w[llm_call tool_rounds_limit llm_call message_sent])
+        expect(run.steps.find_by!(kind: 'tool_rounds_limit').output['reason']).to eq('deadline')
+        expect(bot_replies.map(&:content)).to eq([agent_reply])
       end
+    end
+
+    it 'calls no tool and fails the turn as before once the final answer deadline has passed too' do
+      save_version_with_labels
+      stub_request(:post, completions_url).to_return do
+        travel((AutomatoAgents::Agents::Execution::FINAL_ANSWER_DEADLINE + 1).seconds)
+        tool_call_response('acesso')
+      end
+
+      deliver('Não consigo acessar')
+      run_scheduled_turns
+
+      expect(a_list_of_requests.size).to eq(1)
+      expect(conversation.reload.label_list).to be_empty
+      run = AutomatoAgents::Run.sole
+      expect(run).to have_attributes(status: 'failed', error_class: 'AutomatoAgents::Agents::ToolRoundsDeadlineError')
+      expect(run.steps.map(&:kind)).to eq(%w[llm_call error])
+      expect(bot_replies.map(&:content)).to eq([fallback_message])
     end
 
     it 'answers a tool name not registered with an error and goes on within the deadline' do
@@ -1832,6 +1914,51 @@ RSpec.describe AutomatoAgents::Turn do
         expect(run.steps.where(kind: 'tool_call').order(:position).map { |step| [step.name, step.output['status']] })
           .to eq([%w[escrever_nota_interna written], %w[definir_prioridade set]])
         expect(AutomatoAgents::UsageEntry.where(run: run).count).to eq(3)
+      end
+
+      it 'does not apply again, in the same turn, a call already applied, nor a second private note' do
+        stub_request(:post, completions_url).to_return(
+          call_response('definir_prioridade', prioridade: 'urgent'), call_response('escrever_nota_interna', nota: note),
+          call_response('definir_prioridade', prioridade: 'urgent'), call_response('escrever_nota_interna', nota: 'Outra nota'),
+          json_response
+        )
+
+        deliver('Quero o reembolso da minha compra')
+        run_scheduled_turns
+
+        run = AutomatoAgents::Run.sole
+        expect(run).to have_attributes(status: 'succeeded')
+        expect(run.steps.where(kind: 'tool_call').order(:position).map { |step| [step.name, step.output['status']] }).to eq(
+          [%w[definir_prioridade set], %w[escrever_nota_interna written], %w[definir_prioridade duplicate], %w[escrever_nota_interna duplicate]]
+        )
+        expect(conversation.messages.where(private: true).sole.content).to eq(note)
+        expect(chat_messages_sent(a_list_of_requests.last).last)
+          .to eq(['tool', 'Esta ação já foi feita neste turno: nada foi feito de novo. Não a chame outra vez.'])
+        expect(bot_replies.where(private: false).map(&:content)).to eq([agent_reply])
+      end
+
+      it 'applies the calls of one response (parallel calls) in one round' do
+        body = response_body.deep_merge(
+          choices: [{
+            index: 0, finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant', content: nil,
+              tool_calls: [
+                { id: 'call_a', type: 'function', function: { name: 'escrever_nota_interna', arguments: { nota: note }.to_json } },
+                { id: 'call_b', type: 'function', function: { name: 'definir_prioridade', arguments: { prioridade: 'high' }.to_json } }
+              ]
+            }
+          }]
+        )
+        parallel_calls = { status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' } }
+        stub_request(:post, completions_url).to_return(parallel_calls, json_response)
+
+        deliver('Quero o reembolso da minha compra')
+        run_scheduled_turns
+
+        expect(a_list_of_requests.size).to eq(2)
+        expect(AutomatoAgents::Run.sole.steps.map(&:kind)).to eq(%w[llm_call tool_call tool_call llm_call message_sent])
+        expect(conversation.reload.priority).to eq('high')
       end
 
       it 'gives the agent the rule of each action' do

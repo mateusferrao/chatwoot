@@ -18,11 +18,11 @@ class AutomatoAgents::EventListener < BaseListener
   end
 
   # Resolving ends the pause, so the agent answers the conversation when it is reopened, and
-  # starts the count of unknown answers over (the unknown_answer handoff rule).
+  # starts the count of unknown answers (the unknown_answer handoff rule) and the form procedure over.
   def conversation_resolved(event)
     conversation = event.data[:conversation]
 
-    AutomatoAgents::ConversationState.find_by(conversation_id: conversation.id)&.activate!
+    AutomatoAgents::ConversationState.find_by(conversation_id: conversation.id)&.start_over!
   rescue StandardError => e
     report_failure(e, conversation)
   end

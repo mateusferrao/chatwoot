@@ -12,7 +12,8 @@ class AutomatoAgents::Tools::AddLabel < AutomatoAgents::Tools::Base
   ARGUMENT = 'etiqueta'.freeze
   DESCRIPTION = 'Aplica uma etiqueta na conversa, para a equipe saber do que ela trata. A etiqueta não aparece para o cliente.'.freeze
   INSTRUCTION = "- #{NAME}: assim que souber o motivo do contato, aplique só a etiqueta que o descreve claramente (normalmente uma), " \
-                'uma vez por motivo; não aplique também as etiquetas apenas parecidas. Não diga ao cliente que aplicou uma etiqueta.'.freeze
+                'uma vez por motivo; não aplique também as etiquetas apenas parecidas. Se nenhuma etiqueta descrever claramente o motivo, ' \
+                'não aplique nenhuma. Não diga ao cliente que aplicou uma etiqueta.'.freeze
   DESCRIPTION_MAX_CHARS = 150
 
   def self.done_summary(output)

@@ -1,0 +1,8 @@
+<% id = "#{f.object_name}_procedures" %>
+<% scope = "automato_agents.super_admin.procedures" %>
+<%= render "field", f: f, field: field, wide: true do %>
+  <p class="text-label-small text-n-slate-11"><%= t("#{scope}.hint") %></p>
+  <%= text_area_tag "#{f.object_name}[procedures]", field.json, id: id, rows: 16, spellcheck: false,
+                    class: ui(:input, "mt-1 font-mono text-xs") %>
+  <p class="mt-2 text-label-small text-n-slate-11"><%= t("#{scope}.example_hint") %></p>
+<% end %>

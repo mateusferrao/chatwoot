@@ -5,7 +5,8 @@
 # account, or the general queue. The unknown_answer rule hands off only on the `after`-th unknown
 # answer since the conversation came to the agent; the earlier ones are counted in its
 # ConversationState, which starts over when the conversation leaves the bot, comes back to the
-# agent or is resolved.
+# agent or is resolved. A form procedure completed in the turn hands off the same way, with its
+# own message and destination, recorded under Procedure::HANDOFF_RULE (#deliver_procedure).
 class AutomatoAgents::Handoff
   def initialize(run:, rules:)
     @run = run
@@ -17,14 +18,25 @@ class AutomatoAgents::Handoff
   # (the agent text as Chatwoot::ReplyText sends it, which may be several),
   # which the caller sends and records: the agent text, or the rule message when the reply hands
   # the conversation off. A handoff that is not due yet (an unknown answer before the `after`-th)
-  # sends the agent text and is counted (AutomatoAgents::HandoffDecision).
+  # sends the agent text and is counted (AutomatoAgents::HandoffDecision). Returns the rule of the
+  # handoff, nil when the agent text was sent.
   def deliver(output, &)
     decision = AutomatoAgents::HandoffDecision.new(output, @rules)
     rule = decision.due_rule { state.unknown_answers_count }
-    return hand_off(rule, &) if rule
+    if rule
+      hand_off(rule, @rules.message(rule), @rules.destination(rule), &)
+      return rule
+    end
 
     decision.messages.each(&)
     state.update!(unknown_answers_count: state.unknown_answers_count + 1) if decision.unknown_answer?
+    nil
+  end
+
+  # The procedure (AutomatoAgents::Procedure) completed in the turn: yields its handoff message (or
+  # the outside_hours one), which the caller sends and records, in place of an answer of the model.
+  def deliver_procedure(procedure, &)
+    hand_off(AutomatoAgents::Procedure::HANDOFF_RULE, procedure.handoff_message, procedure.handoff_destination, &)
   end
 
   private
@@ -34,9 +46,9 @@ class AutomatoAgents::Handoff
   # once the conversation left the bot, so assigning an agent does not open it before the handoff
   # event. A person who took the conversation in the meantime (it is no longer pending on the
   # bot) keeps it: no destination, and the step records the skipped handoff.
-  def hand_off(rule)
+  def hand_off(rule, rule_message, destination)
     outside_hours = outside_hours?
-    message = outside_hours ? @rules.message('outside_hours') : @rules.message(rule)
+    message = outside_hours ? @rules.message('outside_hours') : rule_message
     begin
       yield message
     ensure
@@ -44,7 +56,6 @@ class AutomatoAgents::Handoff
     end
     return record_handoff(rule, message, outside_hours, skipped: 'taken_by_human') unless handed_off
 
-    destination = @rules.destination(rule)
     applied = apply_destination(destination)
     state.update!(unknown_answers_count: 0)
     record_handoff(rule, message, outside_hours, destination: destination, destination_applied: applied)

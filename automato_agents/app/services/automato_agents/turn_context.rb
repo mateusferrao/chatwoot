@@ -6,7 +6,9 @@
 # embedding of the knowledge search. The agent gets the tools on in the same version, acting on
 # the conversation (AutomatoAgents::Tools::Registry), with the actions it already did there in
 # earlier turns (Agents::Builder). Its answer is delivered by the handoff rules
-# of that version (AutomatoAgents::Handoff).
+# of that version (AutomatoAgents::Handoff). With the form procedure of the version still open in
+# the conversation (#procedure), the agent records its fields too, and once they complete it the
+# code completes the turn (AutomatoAgents::Turn).
 class AutomatoAgents::TurnContext
   # messages: the unanswered customer messages the turn answers, oldest first
   def initialize(run:, setting:, llm_context:, messages:)
@@ -31,6 +33,14 @@ class AutomatoAgents::TurnContext
     AutomatoAgents::Handoff.new(run: @run, rules: builder.handoff_rules)
   end
 
+  # The progress of the form procedure of the version in the conversation (ConversationState),
+  # nil without a procedure or once it is completed there.
+  def procedure
+    return @procedure if defined?(@procedure)
+
+    @procedure = AutomatoAgents::Procedures::Progress.open_for(builder.version, conversation_state)
+  end
+
   # The conversation_history of the run.
   def history_entries
     history.entries
@@ -43,7 +53,7 @@ class AutomatoAgents::TurnContext
   end
 
   def tools
-    AutomatoAgents::Tools::Registry.for(builder.version, run: @run, conversation: @run.conversation, simulated: false)
+    AutomatoAgents::Tools::Registry.for(builder.version, run: @run, conversation: @run.conversation, simulated: false, procedure: procedure)
   end
 
   def history

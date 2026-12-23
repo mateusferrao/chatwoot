@@ -339,6 +339,15 @@ RSpec.describe AutomatoAgents::EventListener do
       expect(conversation_state).to have_attributes(status: 'active', unknown_answers_count: 0)
     end
 
+    it 'starts the form procedure over when the conversation is resolved, as the next contact is a new service' do
+      fields = { 'email' => { 'status' => 'valid', 'value' => 'ana@exemplo.com' } }
+      AutomatoAgents::ConversationState.for(conversation).update!(procedure_state: { 'key' => 'filtro', 'status' => 'completed', 'fields' => fields })
+
+      perform_enqueued_jobs(only: EventDispatcherJob) { conversation.reload.resolved! }
+
+      expect(conversation_state.procedure_state).to eq({})
+    end
+
     it 'hands off instead of taking over a paused conversation reopened before its resolution was processed' do
       human_reply
       conversation.reload.resolved!

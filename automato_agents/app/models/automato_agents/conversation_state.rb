@@ -4,6 +4,7 @@
 #
 #  id                            :bigint           not null, primary key
 #  paused_at                     :datetime
+#  procedure_state               :jsonb            not null
 #  status                        :string           default("active"), not null
 #  summary                       :text
 #  unknown_answers_count         :integer          default(0), not null
@@ -26,7 +27,10 @@
 # resolved. Conversations without a state are active. It also keeps the summary of the messages
 # older than the history a turn sends whole, up to summarized_through_message_id, and how many
 # times the agent did not know the answer since the conversation last came to it (the
-# unknown_answer handoff rule, AutomatoAgents::Handoff).
+# unknown_answer handoff rule, AutomatoAgents::Handoff), and the progress of the form procedure of
+# the version (AutomatoAgents::Procedures::Progress), which a handoff and a return to the agent
+# keep (an interrupted procedure goes on where it stopped; a completed one does not run again) and
+# only a resolved conversation starts over (#start_over!).
 class AutomatoAgents::ConversationState < ApplicationRecord
   STATUSES = %w[active paused].freeze
 
@@ -63,5 +67,10 @@ class AutomatoAgents::ConversationState < ApplicationRecord
   # The conversation comes back to the agent (returned to it, or resolved): the agent starts over.
   def activate!
     update!(status: 'active', paused_at: nil, paused_by: nil, unknown_answers_count: 0)
+  end
+
+  # The conversation was resolved: the next contact is a new service, so the form procedure starts over too.
+  def start_over!
+    update!(status: 'active', paused_at: nil, paused_by: nil, unknown_answers_count: 0, procedure_state: {})
   end
 end

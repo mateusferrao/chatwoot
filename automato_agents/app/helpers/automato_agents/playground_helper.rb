@@ -1,6 +1,6 @@
 # What the playground session page shows of each turn, read from its run and steps: the knowledge
 # base chunks used, the tool calls (simulated), the models called, the duration and the simulated
-# handoff.
+# handoff; and the progress of the form procedure of the session.
 module AutomatoAgents::PlaygroundHelper
   # The session page reloads itself this often while the agent is answering.
   REFRESH_SECONDS = 3
@@ -47,6 +47,32 @@ module AutomatoAgents::PlaygroundHelper
 
   def playground_destination_name(destination, account)
     AutomatoAgents::HandoffRulesField.destination_name(destination, account)
+  end
+
+  # The progress of the form procedure of the session version, nil without one: its status and a
+  # line per field, with the value (or not informed, or the invalid attempts while pending).
+  def playground_procedure(playground_session)
+    procedure = AutomatoAgents::Procedure.of(playground_session.agent_version)
+    return if procedure.nil?
+
+    scope = 'automato_agents.super_admin.playground_sessions'
+    progress = AutomatoAgents::Procedures::Progress.new(procedure, playground_session)
+    status = if progress.completed?
+               'completed'
+             elsif progress.started?
+               'active'
+             else
+               'not_started'
+             end
+    fields = procedure.fields.map { |field| "#{field.label}: #{playground_field_value(progress, field, scope)}" }
+    { name: procedure.name, status: t("#{scope}.procedure_statuses.#{status}"), fields: fields }
+  end
+
+  def playground_field_value(progress, field, scope)
+    return progress.value(field) if progress.valid?(field)
+    return t("#{scope}.field_not_informed") if progress.done?(field)
+
+    t("#{scope}.field_pending", attempts: progress.attempts(field), max_attempts: field.max_attempts)
   end
 
   # The text the media port got from the attachment, nil while it has none.

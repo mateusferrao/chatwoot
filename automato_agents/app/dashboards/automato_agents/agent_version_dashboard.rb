@@ -17,6 +17,7 @@ class AutomatoAgents::AgentVersionDashboard < Administrate::BaseDashboard
     model: Field::String,
     handoff_rules: AutomatoAgents::HandoffRulesField,
     tools: AutomatoAgents::AgentToolsField,
+    procedures: AutomatoAgents::ProceduresField,
     note: Field::Text,
     # a String, not a BelongsTo: the author is a SuperAdmin, a User without routes of its own
     author: Field::String.with_options(getter: ->(field) { field.resource.author&.name }, searchable: false),
@@ -49,6 +50,7 @@ class AutomatoAgents::AgentVersionDashboard < Administrate::BaseDashboard
     model
     handoff_rules
     tools
+    procedures
     note
     author
     created_at
@@ -66,6 +68,7 @@ class AutomatoAgents::AgentVersionDashboard < Administrate::BaseDashboard
     model
     handoff_rules
     tools
+    procedures
     note
     draft
   ].freeze
