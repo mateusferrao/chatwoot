@@ -13,6 +13,8 @@
 #   destination, and the session takes no more messages. outside_hours never applies (no inbox);
 # - the tools of the version are simulated: each call is checked and recorded as a tool_call step
 #   with simulated: true, and nothing is applied (AutomatoAgents::Tools::Base);
+# - the form procedure of the version keeps its progress in the session (the test goes on as the
+#   conversation would); once completed, its actions are simulated and so is its handoff;
 # - on a failure the session gets the account fallback message, with nothing handed off.
 class AutomatoAgents::Playground::Turn
   CONTACT_NAME = 'Cliente de teste'.freeze
@@ -75,13 +77,33 @@ class AutomatoAgents::Playground::Turn
     # resolved before any request, so a missing key raises here
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     history = AutomatoAgents::Playground::History.new(@session, answering: messages, limit: @setting.history_messages_limit - messages.size)
-    knowledge = AutomatoAgents::Knowledge::Search.new(run: @run, setting: @setting)
-                                                 .chunks_for(input.words, material: input.material, previous_text: history.last_customer_words)
-    tools = AutomatoAgents::Tools::Registry.for(@session.agent_version, run: @run, conversation: nil, simulated: true)
-    agent = builder.build(use_cheaper_model: false, first_reply: first_reply?, summary: nil, knowledge: knowledge, tools: tools)
-    output = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context).output(agent, input.text, history.entries)
-    deliver(AutomatoAgents::HandoffDecision.new(output, builder.handoff_rules))
+    agent = builder.build(use_cheaper_model: false, first_reply: first_reply?, summary: nil, knowledge: knowledge(input, history), tools: tools)
+    execution = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context, procedure: procedure)
+    output = execution.output(agent, input.text, history.entries)
+    procedure&.completed_in_turn? ? complete_procedure : deliver(AutomatoAgents::HandoffDecision.new(output, builder.handoff_rules))
     finish_run('succeeded')
+  end
+
+  def knowledge(input, history)
+    AutomatoAgents::Knowledge::Search.new(run: @run, setting: @setting)
+                                     .chunks_for(input.words, material: input.material, previous_text: history.last_customer_words)
+  end
+
+  def tools
+    AutomatoAgents::Tools::Registry.for(@session.agent_version, run: @run, conversation: nil, simulated: true, procedure: procedure)
+  end
+
+  # The open procedure of the session version, nil without one or once completed in the session.
+  def procedure
+    return @procedure if defined?(@procedure)
+
+    @procedure = AutomatoAgents::Procedures::Progress.open_for(@session.agent_version, @session)
+  end
+
+  # The actions of the procedure completed in the turn, simulated, and its simulated handoff.
+  def complete_procedure
+    AutomatoAgents::Procedures::Completion.new(run: @run, progress: procedure).apply!
+    simulate_handoff(AutomatoAgents::Procedure::HANDOFF_RULE, procedure.procedure.handoff_message, procedure.procedure.handoff_destination)
   end
 
   def builder
@@ -95,7 +117,7 @@ class AutomatoAgents::Playground::Turn
 
   def deliver(decision)
     rule = decision.due_rule { @session.unknown_answers_count }
-    return simulate_handoff(rule) if rule
+    return simulate_handoff(rule, builder.handoff_rules.message(rule), builder.handoff_rules.destination(rule)) if rule
 
     decision.messages.each { |text| reply(text) }
     @session.update!(unknown_answers_count: @session.unknown_answers_count + 1) if decision.unknown_answer?
@@ -103,12 +125,10 @@ class AutomatoAgents::Playground::Turn
 
   # The message the customer would get, the step of the real handoff (without applying the
   # destination) and the session closed for new messages.
-  def simulate_handoff(rule)
-    rules = builder.handoff_rules
-    message = rules.message(rule)
+  def simulate_handoff(rule, message, destination)
     reply(message)
     @session.update!(handed_off_rule: rule, unknown_answers_count: 0)
-    @run.add_step!(kind: 'handoff', name: rule, output: { rule: rule, message: message, destination: rules.destination(rule), simulated: true })
+    @run.add_step!(kind: 'handoff', name: rule, output: { rule: rule, message: message, destination: destination, simulated: true })
   end
 
   def reply(content)

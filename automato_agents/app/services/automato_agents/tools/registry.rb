@@ -1,6 +1,7 @@
 # The tools of the module, by the key the version turns them on with (AgentTools), and the ones a
 # turn gives the agent: those on in its version with something to do (Base#available?), built for
-# the turn (AutomatoAgents::Tools::Base).
+# the turn (AutomatoAgents::Tools::Base), plus the tool that records the fields of the form
+# procedure of the version while it is open (PROCEDURE_TOOLS, not turned on by AgentTools).
 class AutomatoAgents::Tools::Registry
   TOOLS = {
     'add_label' => AutomatoAgents::Tools::AddLabel,
@@ -9,19 +10,30 @@ class AutomatoAgents::Tools::Registry
     'update_contact' => AutomatoAgents::Tools::UpdateContact,
     'set_priority' => AutomatoAgents::Tools::SetPriority
   }.freeze
+  PROCEDURE_TOOLS = { 'record_field' => AutomatoAgents::Tools::RecordField }.freeze
 
   # version: whose tools are on, nil for a team without a version (no tools). conversation: nil in
-  # the playground, where simulated is true.
-  def self.for(version, run:, conversation:, simulated:)
+  # the playground, where simulated is true. procedure: the open Procedures::Progress of the turn,
+  # nil without one.
+  def self.for(version, run:, conversation:, simulated:, procedure: nil)
     config = AutomatoAgents::AgentTools.new(version&.tools)
     tools = config.enabled_tools.map do |tool|
       TOOLS.fetch(tool).new(run: run, conversation: conversation, simulated: simulated, config: config)
+    end
+    if procedure
+      tools << AutomatoAgents::Tools::RecordField.new(run: run, conversation: conversation, simulated: simulated, config: config,
+                                                      progress: procedure)
     end
     tools.select(&:available?)
   end
 
   # The key of the tool the model calls by tool_name (a tool_call step name), nil if none.
   def self.key_of(tool_name)
-    TOOLS.find { |_key, tool| tool_name == tool::NAME }&.first
+    TOOLS.merge(PROCEDURE_TOOLS).find { |_key, tool| tool_name == tool::NAME }&.first
+  end
+
+  # The tool of a key of TOOLS or PROCEDURE_TOOLS.
+  def self.tool(key)
+    TOOLS.merge(PROCEDURE_TOOLS).fetch(key)
   end
 end

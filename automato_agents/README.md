@@ -79,7 +79,7 @@ O agente só lê texto. Antes de chamar o agente, o turno converte os anexos das
 
 Cada equipe tem **um agente**, configurado **só no Super Admin** (*Equipes de agentes* → equipe → *Configurar agente*, ou *Versões do agente*).
 
-- **Campos:** nome visível (obrigatório), persona, tom, instruções, saudação, limite da resposta (50 a 4000 caracteres; em branco, sem limite), modelo, regras de passagem para humano (ver [Passagem para humano](#passagem-para-humano)), ações (ver [Ferramentas e ações](#ferramentas-e-ações)) e nota.
+- **Campos:** nome visível (obrigatório), persona, tom, instruções, saudação, limite da resposta (50 a 4000 caracteres; em branco, sem limite), modelo, regras de passagem para humano (ver [Passagem para humano](#passagem-para-humano)), ações (ver [Ferramentas e ações](#ferramentas-e-ações)), procedimento-formulário (ver [Procedimento-formulário](#procedimento-formulário)) e nota.
 - **Versões imutáveis:** cada salvamento cria uma `AutomatoAgents::AgentVersion` nova, numerada por equipe, com autor (o Super Admin) e data, e a ativa na equipe (`Team#active_version`), tudo na mesma transação. Não há editar nem apagar. O formulário de *Configurar agente* já vem com o conteúdo da versão ativa.
 - **Rascunho:** marcando *Salvar como rascunho (não ativa; para testar no playground)*, a versão é salva e numerada, mas **não** vira a ativa da equipe (`AgentVersion#draft`; o `after_create :activate` não roda). A página dela mostra *Rascunho*, o botão *Testar no playground* e, no lugar de *Restaurar esta versão*, *Ativar este rascunho*, que faz o mesmo: cria uma cópia ativa. O rascunho continua imutável.
 - **Restaurar:** na página de uma versão antiga, *Restaurar esta versão* cria uma versão nova com o mesmo conteúdo, regras de passagem e ações incluídas (nota "Restaurada da versão N"), e a ativa. O histórico fica linear. Uma versão cujo destino de passagem saiu da conta (time apagado, agente removido), ou com uma etiqueta ou um atributo apagado da conta, não é restaurada: a página mostra o erro, e o caminho é configurar uma versão nova.
@@ -194,6 +194,121 @@ Desde a 2.1, o agente pode **chamar ferramentas** no turno, ao lado da resposta 
 **Playground:** as mesmas ferramentas, **simuladas**: o valor é conferido do mesmo jeito (as listas e as definições de atributo vêm da conta da equipe), nada é aplicado e o step `tool_call` leva `simulated: true` (sem conversa, um valor válido sempre sai como aplicado: `applied`, `written`, `saved`, `updated`, `set`; o e-mail de outro contato só é detectado no turno de verdade). Abaixo da resposta do agente, a linha *Ações* mostra cada chamada ("Aplicar etiqueta "acesso": aplicada (simulada, nada aplicado)").
 
 **Modelo:** a combinação ferramentas + resposta em JSON (`response_format` `json_schema`) precisa de um modelo que aceite as duas na mesma requisição. Conferido na API real (22/12/2026): `google/gemini-3.1-flash-lite` (o padrão) chama a ferramenta com o argumento certo e devolve o JSON; `google/gemini-2.5-flash-lite` recusa a combinação (`BadRequestError`, "use a Gemini 3 model"). Com um modelo que recusa, **todo** turno de uma versão com ação ligada falha e cai no caminho de falha (mensagem padrão e passagem), sem fallback. Por isso, **numa conta com ações ligadas, o modelo da versão, o `default_model` e também o `cheaper_model` da conta (usado pela política de orçamento `cheaper_model`) precisam ser Gemini 3** (ou outro que aceite ferramentas com structured outputs).
+
+## Procedimento-formulário
+
+Desde a 2.3, a versão do agente pode ter um **procedimento-formulário**: campos tipados que o agente coleta na conversa, conferidos **pelo código**, guardados no estado da conversa, e **ações de conclusão feitas pelo código** (não pelo modelo). O modelo conduz a conversa (pergunta com naturalidade, uma coisa por vez) e registra cada valor com a ferramenta `registrar_campo`; o código valida, conta as tentativas, decide o que falta e quando concluir.
+
+**Configuração** (`procedures`, jsonb em `automato_agents_agent_versions`, uma lista com **no máximo um** procedimento por enquanto, lida por `AutomatoAgents::Procedure`/`ProcedureField`):
+- Coluna própria, e não uma chave em `tools`: tem forma, validação e tela próprias (JSON digitado), e `tools` continua sendo só a lista de ações ligáveis. Viaja com a versão como as outras: *Restaurar* e *Ativar este rascunho* a copiam, e o formulário de *Configurar agente* vem com a da versão ativa.
+- **Super Admin:** *Configurar agente* → *Procedimento-formulário*, uma área de texto com o JSON (a lista; vazia = sem procedimento). A página da versão mostra o procedimento legível: campos (rótulo, chave, tipo, opções, obrigatório, tentativas, pergunta) e o que acontece ao concluir. Exemplo completo abaixo e em [`docs/fork/agentes/exemplos/filtro-inicial-bettina.json`](../docs/fork/agentes/exemplos/filtro-inicial-bettina.json).
+- **Procedimento:** `key` (snake_case), `name`, `start` (quando começar, para o modelo), `intro` opcional (orientação), `fields` (1 a 10) e `on_complete`.
+- **Campo:** `key` (snake_case; `nome` e `primeiro_contato` são reservados), `label`, `question` (a pergunta sugerida), `type`, `required` (padrão `true`), `max_attempts` (1 a 5, padrão 2), `max_chars` (texto, 1 a 1000, padrão 500) e `options` (só e sempre no tipo `choice`: `value` snake_case e `label`). Tipos (`Procedures::FieldValue`):
+  - `email`: o formato do Devise (o do `Contact`) com ponto no domínio, gravado em minúsculas;
+  - `phone`: telefone brasileiro com DDD (sem zero), celular com 9 dígitos começando por 9 ou fixo com 8 começando de 2 a 5, com ou sem +55 e pontuação; gravado como `+55DDDNUMERO`;
+  - `cpf`: 11 dígitos com os dois dígitos verificadores certos (não todos iguais), gravado como `000.000.000-00`;
+  - `text`: uma linha, até `max_chars`;
+  - `choice`: uma das opções, pelo valor ou pelo rótulo (sem diferença de maiúsculas e acentos), gravada pelo valor.
+- **`on_complete`:**
+  - `labels_by_option`: `{campo_choice: {valor_opção: título de etiqueta da conta | null}}` (`null`: sem etiqueta);
+  - `note_template`: a nota interna, até 1.000 caracteres, com `{{campo}}`, `{{campo.label}}` (rótulo da opção escolhida, só em campo `choice`), `{{nome}}` (o contato) e `{{primeiro_contato}}` (criação da conversa, fuso de São Paulo, `dd/mm/aaaa HH:MM`); campo sem valor válido (não informado, ou opcional não dado) e contato sem nome viram `not_informed_text` (padrão "não soube informar"). A nota é cortada no limite da nota (2.000 caracteres);
+  - `priority_by_option`: `{campo_choice: {valor_opção: low|medium|high|urgent}}`; vale a mais alta das opções escolhidas;
+  - `contact_email_field` opcional: um campo `email` cujo valor válido vai para o e-mail do contato, com as regras do `atualizar_contato` (sem mesclar contatos; e-mail de outro contato não é gravado e o procedimento segue);
+  - `attributes` opcional: `{campo: chave de atributo personalizado}`, da conversa ou do contato (o que a conta tiver com essa chave; uma chave que a conta tem nos dois é recusada), com a conferência de tipo do `definir_atributo`; num campo `choice` grava o **rótulo** da opção;
+  - `handoff` (obrigatório): `message` (a mensagem de encaminhamento) e `destination` (mesmo formato e validação dos destinos das regras de passagem: time da conta, agente de `Team#handoff_agents` ou `{"type": "none"}`).
+- **Validação ao salvar** (`AutomatoAgents::ProceduresValidator`, com mensagens que dizem onde está o problema): texto que não é JSON ("não é um JSON válido…"); forma fora do esquema, uma mensagem por problema com o caminho (ex.: "Procedimento-formulário em [0].fields[1].type: precisa ser um destes: email, phone, cpf, text, choice"); campos repetidos ou reservados; nenhum campo obrigatório; opções fora de `choice`, `choice` sem opções, opções repetidas; campo, opção ou variável do modelo de nota que não existem; `contact_email_field` que não é `email`; etiqueta ou atributo que a conta não tem; mensagem de encaminhamento em branco; destino que não é da conta. Erro → formulário com 422, com o texto digitado.
+
+**Estado:** o progresso fica em `ConversationState#procedure_state` (no playground, `PlaygroundSession#procedure_state`): `key`, `status` (`active`/`completed`), `started_at`, `completed_at` e, por campo, `status` (`valid`/`not_informed`; ausente enquanto pendente), `value` (normalizado, só válido) e `attempts` (tentativas inválidas). Um progresso de outro procedimento (a versão mudou a `key`) é ignorado. O progresso **fica** numa passagem e quando a conversa volta ao agente (um procedimento interrompido continua de onde parou; um concluído não roda de novo) e **recomeça** quando a conversa é resolvida (`ConversationState#start_over!`, pelo listener): o próximo contato é outro atendimento. **Concorrência:** o turno roda sob o lock da conversa (ou da sessão), e as chamadas de ferramenta de um turno rodam uma depois da outra: um progresso por vez grava o estado.
+
+**No turno** (`Procedures::Progress`, compartilhado pelo turno):
+- **Começo:** não há ferramenta `iniciar_procedimento`. O procedimento começa quando o agente registra o primeiro campo; até lá, as instruções mostram `start` ("Quando começar o procedimento: …"), e começar é fazer a primeira pergunta (ou registrar o que o cliente já disse). No caso de referência, `start` pede o e-mail já na primeira resposta. É o mecanismo mais simples: nenhuma rodada a mais e nada a configurar além do texto.
+- **Instruções** (`Procedures::Instructions`, depois das ferramentas): as regras (uma pergunta por mensagem, na ordem; registrar tudo o que o cliente já disse, inclusive na primeira mensagem, todos os campos na mesma resposta; não inventar nem corrigir valores; `nao_informado` quando o cliente não sabe ou não quer informar; pedir de novo com gentileza quando inválido; não falar em registrar campos ou formulário; não se despedir ao concluir; retomar depois de um desvio de assunto), `start` enquanto não começou, `intro`, e um bloco de dados `<procedimento>` com o que já foi registrado, o que não foi informado, o que falta (com o formato e a pergunta sugerida de cada campo) e a próxima pergunta sugerida.
+- **`registrar_campo`** (`Tools::RecordField`, `campo` e `valor`): válido → guarda; inválido → conta uma tentativa e devolve o motivo e quantas restam; na última → "não informado" e segue; `nao_informado` → não informado na hora; campo inexistente, já registrado ou procedimento concluído → mensagem curta, nada registrado. Cada resposta diz ao modelo o que falta e a próxima pergunta sugerida (as instruções foram montadas antes da chamada). As chamadas contam nas rodadas de ferramenta (`MAX_TOOL_ROUNDS`, 5, e a resposta final sem ferramentas da 2.2): um cliente que manda e-mail, motivo e resumo de uma vez cabe numa rodada (chamadas em paralelo) e, mesmo com um campo por resposta, em três. Oferecida só enquanto o procedimento está aberto; com ele concluído na conversa, nem a ferramenta nem o bloco aparecem.
+- **Conclusão pelo código:** quando todos os obrigatórios estão válidos ou não informados, o `Agents::RoundGuard` impede a próxima requisição (`Agents::ProcedureCompletedSignal`, também se aquela era a última rodada ou o prazo passou): o modelo não responde, e o turno (`Procedures::Completion`) faz as ações de `on_complete` **pelas mesmas ferramentas da 2.2** (cada uma com uma configuração só com o valor do procedimento: confere o valor, age como o bot da equipe, confere `Run#still_served?` antes de cada ação, simula no playground e grava o step `tool_call` com `procedure: true`, "(conclusão do procedimento)" no rastro; a checagem de chamada repetida no turno não vale para elas): etiqueta, nota, prioridade, e-mail do contato e atributos. Depois confere de novo se a equipe ainda atende e faz a **passagem** com a mensagem de encaminhamento no lugar da resposta do modelo (`Handoff#deliver_procedure`: o mesmo caminho das regras, com `bot_handoff!`, destino pelo `ActionService`, a mensagem de fora do horário quando a regra `outside_hours` está ligada e a caixa fora do horário, e o step `handoff` com a regra `procedure_completed`, "Procedimento concluído"). Depois disso a IA não responde mais (é a passagem).
+- **Regras de passagem da 1.7** continuam valendo durante o procedimento: um pedido de humano, um tema sensível ou um "não sei" passam a conversa como sempre e o estado do procedimento fica como está. O bloco `<acoes_feitas>` da 2.2 continua.
+- **Rastro:** "Campo "email": válido", "Campo "email": inválido (1/2)", "Campo "email": não informado". O valor dado (e-mail, CPF) fica na entrada do step, como os argumentos das outras ferramentas (o rastro só é visto no Super Admin).
+- **Versão sem procedimento:** nada muda (sem ferramenta nova, sem bloco).
+- **Modelo:** `registrar_campo` é uma ferramenta: valem as mesmas exigências de modelo das ações (Gemini 3).
+
+**Playground:** o mesmo fluxo, simulado: `registrar_campo` grava o progresso **da sessão** (o teste anda como a conversa andaria; a página da sessão mostra o procedimento, o status e cada campo), as ações de conclusão saem simuladas (nada no CRM) e a passagem é simulada como na 1.9 (a mensagem de encaminhamento vira mensagem do agente, a sessão guarda `procedure_completed` e não aceita mais mensagens).
+
+**Exemplo: o filtro inicial da Bettina** (caso de referência). Antes de salvar, troque o `destination` (`{"type": "agent", "id": 0}` não existe: use o id da Diana como agente, ou `{"type": "team", "id": <id do time>}`) e confira que as etiquetas `acesso`, `pagamento`, `cancelamento`, `conteudo` e `compra` existem na conta (ou troque pelos títulos dela). O produto é opcional: entra na nota se o cliente disser.
+
+```json
+[
+  {
+    "key": "filtro_inicial",
+    "name": "Filtro inicial",
+    "start": "No início de todo atendimento: já na primeira resposta, depois de cumprimentar, peça o e-mail de compra (ou registre o que o cliente já informou).",
+    "intro": "Você faz só a triagem: não tente resolver o problema do cliente nem responder dúvidas sobre ele. Colete os dados com cordialidade; a equipe continua o atendimento.",
+    "fields": [
+      {
+        "key": "email",
+        "label": "E-mail de compra",
+        "question": "Qual é o e-mail que você usou na compra?",
+        "type": "email",
+        "required": true,
+        "max_attempts": 2
+      },
+      {
+        "key": "motivo",
+        "label": "Motivo do contato",
+        "question": "Qual é o motivo do seu contato: Acesso, Financeiro, Cancelamento ou reembolso, Conteúdo, Quero comprar ou Outro assunto?",
+        "type": "choice",
+        "required": true,
+        "max_attempts": 2,
+        "options": [
+          { "value": "acesso", "label": "Acesso" },
+          { "value": "financeiro", "label": "Financeiro" },
+          { "value": "cancelamento", "label": "Cancelamento ou reembolso" },
+          { "value": "conteudo", "label": "Conteúdo" },
+          { "value": "compra", "label": "Quero comprar" },
+          { "value": "outro", "label": "Outro assunto" }
+        ]
+      },
+      {
+        "key": "resumo",
+        "label": "Resumo",
+        "question": "Me conta em poucas palavras o que aconteceu?",
+        "type": "text",
+        "required": true,
+        "max_chars": 300,
+        "max_attempts": 2
+      },
+      {
+        "key": "produto",
+        "label": "Produto",
+        "question": "Qual é o produto?",
+        "type": "text",
+        "required": false,
+        "max_chars": 100
+      }
+    ],
+    "on_complete": {
+      "labels_by_option": {
+        "motivo": {
+          "acesso": "acesso",
+          "financeiro": "pagamento",
+          "cancelamento": "cancelamento",
+          "conteudo": "conteudo",
+          "compra": "compra",
+          "outro": null
+        }
+      },
+      "note_template": "Nome: {{nome}}\nE-mail de compra: {{email}}\nMotivo: {{motivo.label}}\nProduto: {{produto}}\nResumo: {{resumo}}\nPrimeiro contato em: {{primeiro_contato}}",
+      "not_informed_text": "não soube informar",
+      "priority_by_option": {
+        "motivo": { "cancelamento": "high" }
+      },
+      "contact_email_field": "email",
+      "handoff": {
+        "message": "Obrigada, anotei tudo! Já passei seu atendimento para a nossa equipe, que vai continuar por aqui.",
+        "destination": { "type": "agent", "id": 0 }
+      }
+    }
+  }
+]
+```
 
 ## Histórico com resumo
 

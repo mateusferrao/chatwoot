@@ -1,0 +1,73 @@
+[
+  {
+    "key": "filtro_inicial",
+    "name": "Filtro inicial",
+    "start": "No início de todo atendimento: já na primeira resposta, depois de cumprimentar, peça o e-mail de compra (ou registre o que o cliente já informou).",
+    "intro": "Você faz só a triagem: não tente resolver o problema do cliente nem responder dúvidas sobre ele. Colete os dados com cordialidade; a equipe continua o atendimento.",
+    "fields": [
+      {
+        "key": "email",
+        "label": "E-mail de compra",
+        "question": "Qual é o e-mail que você usou na compra?",
+        "type": "email",
+        "required": true,
+        "max_attempts": 2
+      },
+      {
+        "key": "motivo",
+        "label": "Motivo do contato",
+        "question": "Qual é o motivo do seu contato: Acesso, Financeiro, Cancelamento ou reembolso, Conteúdo, Quero comprar ou Outro assunto?",
+        "type": "choice",
+        "required": true,
+        "max_attempts": 2,
+        "options": [
+          { "value": "acesso", "label": "Acesso" },
+          { "value": "financeiro", "label": "Financeiro" },
+          { "value": "cancelamento", "label": "Cancelamento ou reembolso" },
+          { "value": "conteudo", "label": "Conteúdo" },
+          { "value": "compra", "label": "Quero comprar" },
+          { "value": "outro", "label": "Outro assunto" }
+        ]
+      },
+      {
+        "key": "resumo",
+        "label": "Resumo",
+        "question": "Me conta em poucas palavras o que aconteceu?",
+        "type": "text",
+        "required": true,
+        "max_chars": 300,
+        "max_attempts": 2
+      },
+      {
+        "key": "produto",
+        "label": "Produto",
+        "question": "Qual é o produto?",
+        "type": "text",
+        "required": false,
+        "max_chars": 100
+      }
+    ],
+    "on_complete": {
+      "labels_by_option": {
+        "motivo": {
+          "acesso": "acesso",
+          "financeiro": "pagamento",
+          "cancelamento": "cancelamento",
+          "conteudo": "conteudo",
+          "compra": "compra",
+          "outro": null
+        }
+      },
+      "note_template": "Nome: {{nome}}\nE-mail de compra: {{email}}\nMotivo: {{motivo.label}}\nProduto: {{produto}}\nResumo: {{resumo}}\nPrimeiro contato em: {{primeiro_contato}}",
+      "not_informed_text": "não soube informar",
+      "priority_by_option": {
+        "motivo": { "cancelamento": "high" }
+      },
+      "contact_email_field": "email",
+      "handoff": {
+        "message": "Obrigada, anotei tudo! Já passei seu atendimento para a nossa equipe, que vai continuar por aqui.",
+        "destination": { "type": "agent", "id": 0 }
+      }
+    }
+  }
+]

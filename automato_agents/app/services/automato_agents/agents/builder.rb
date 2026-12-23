@@ -5,6 +5,8 @@
 # and the conversation summary go in delimited data blocks. The agent answers with the JSON of
 # AutomatoAgents::Agents::Reply: its message and whether the conversation goes to a person. The
 # tools on in the version (AutomatoAgents::Tools::Registry) go beside that answer, with a rule each.
+# With the open form procedure of the version (the tool that records its fields among the tools),
+# the agent gets its rules and, as data, what was collected and what is missing.
 class AutomatoAgents::Agents::Builder
   # %<unknown_answer_rule>s says what to do when the answer is not known: the account guide
   # (AccountSetting#unknown_answer_guide), or the handoff when the unknown_answer rule is on.
@@ -122,7 +124,7 @@ class AutomatoAgents::Agents::Builder
 
   def instructions(first_reply, summary, knowledge, tools)
     rules = self.class.platform_rules(@setting.unknown_answer_guide, unknown_answer_handoff: handoff_rules.enabled?('unknown_answer'))
-    parts = [rules, handoff_part, tools_part(tools), "Seu nome é #{name}.", contact_part].compact
+    parts = [rules, handoff_part, tools_part(tools), procedure_part(tools), "Seu nome é #{name}.", contact_part].compact
     parts.concat(@version ? version_parts(first_reply) : [DEFAULT_INSTRUCTIONS])
     parts << knowledge_block(knowledge) if knowledge.any?
     parts << summary_block(summary) if summary.present?
@@ -159,6 +161,12 @@ class AutomatoAgents::Agents::Builder
 
     actions = done_actions.map { |action| "- #{action.tr(*NEUTRAL_BRACKETS)}" }.join("\n")
     "#{part}\n#{DONE_ACTIONS_RULE}\n#{DONE_ACTIONS_HEADER}\n<#{DONE_ACTIONS_TAG}>\n#{actions}\n</#{DONE_ACTIONS_TAG}>"
+  end
+
+  # The rules of the open form procedure and its progress (Procedures::Instructions).
+  def procedure_part(tools)
+    progress = tools.grep(AutomatoAgents::Tools::RecordField).first&.progress
+    AutomatoAgents::Procedures::Instructions.new(progress).text if progress
   end
 
   def topics_block

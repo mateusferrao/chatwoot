@@ -13,6 +13,7 @@
 #  note               :text
 #  number             :integer          not null
 #  persona            :text
+#  procedures         :jsonb            not null
 #  tone               :text
 #  tools              :jsonb            not null
 #  created_at         :datetime         not null
@@ -33,7 +34,7 @@
 # stays linear.
 class AutomatoAgents::AgentVersion < ApplicationRecord
   # What a version configures; restoring copies these.
-  CONTENT_ATTRIBUTES = %w[display_name persona tone instructions greeting max_response_chars model handoff_rules tools].freeze
+  CONTENT_ATTRIBUTES = %w[display_name persona tone instructions greeting max_response_chars model handoff_rules tools procedures].freeze
 
   belongs_to :account
   belongs_to :team, class_name: 'AutomatoAgents::Team', inverse_of: :agent_versions
@@ -54,6 +55,8 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
                  attribute_resolver: ->(version) { version.slice(:handoff_rules, :tools) }
   validate :handoff_rules_complete, if: -> { AutomatoAgents::HandoffRules.valid_shape?(handoff_rules) }
   validate :tools_of_account, if: -> { AutomatoAgents::AgentTools.valid_shape?(tools) }
+  # Typed as JSON in the Super Admin: its own messages, clearer than the core validator's.
+  validate :procedures_valid
 
   before_validation :assign_account, on: :create
   before_create :assign_number
@@ -73,6 +76,16 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
 
   def agent_tools
     AutomatoAgents::AgentTools.new(tools)
+  end
+
+  # Whether a handoff destination (HandoffRules::DESTINATION_SCHEMA) is a team of the account of the
+  # version, or an agent the handoff can assign (Team#handoff_agents); none always is. Without a
+  # team the version has no account, and the team is already required.
+  def handoff_destination_assignable?(destination)
+    return true if destination['type'] == 'none' || account.nil?
+
+    destinations = destination['type'] == 'team' ? account.teams : team.handoff_agents
+    destination['id'].present? && destinations.exists?(id: destination['id'])
   end
 
   def restore!(author:)
@@ -104,22 +117,19 @@ class AutomatoAgents::AgentVersion < ApplicationRecord
   end
 
   def validate_handoff_destination(destination, rule_name)
-    return if destination['type'] == 'none' || handoff_destination_of_account?(destination)
+    return if handoff_destination_assignable?(destination)
 
     errors.add(:handoff_rules, :"#{destination['type']}_destination_not_assignable", rule: rule_name)
-  end
-
-  # Without a team the version has no account, and the team is already required.
-  def handoff_destination_of_account?(destination)
-    return true if account.nil?
-
-    destinations = destination['type'] == 'team' ? account.teams : team.handoff_agents
-    destination['id'].present? && destinations.exists?(id: destination['id'])
   end
 
   # The values each tool may apply (AutomatoAgents::AgentToolsValidator).
   def tools_of_account
     AutomatoAgents::AgentToolsValidator.validate(self)
+  end
+
+  # The shape and the account values of the form procedures (AutomatoAgents::ProceduresValidator).
+  def procedures_valid
+    AutomatoAgents::ProceduresValidator.validate(self)
   end
 
   def assign_account

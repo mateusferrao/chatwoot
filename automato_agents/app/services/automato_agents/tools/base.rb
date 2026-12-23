@@ -12,7 +12,8 @@
 # is applied and the model is told so. A call the turn already applied (the same tool with the same
 # arguments; for a tool done once per turn, any earlier call, ONCE_PER_TURN) applies nothing again,
 # and the model is told it is done (status duplicate), as a model that calls one tool per response
-# sometimes repeats one.
+# sometimes repeats one. The actions of a completed form procedure are done through these tools
+# too, by the code (Procedures::Completion): their steps are marked procedure: true.
 class AutomatoAgents::Tools::Base < Agents::Tool
   # status: what the call did, for the trace; message: what the model reads; details: more of the
   # trace (e.g. the label applied).
@@ -23,13 +24,15 @@ class AutomatoAgents::Tools::Base < Agents::Tool
   attr_reader :run
 
   # run: of the turn. conversation: where the tool acts, nil in the playground. simulated: records
-  # without acting (the playground). config: the AgentTools of the version.
-  def initialize(run:, conversation:, simulated:, config:)
+  # without acting (the playground). config: the AgentTools of the version (or of the procedure
+  # action). by_procedure: called by the code to complete a procedure, not by the model.
+  def initialize(run:, conversation:, simulated:, config:, by_procedure: false)
     super()
     @run = run
     @conversation = conversation
     @simulated = simulated
     @config = config
+    @by_procedure = by_procedure
   end
 
   # The name the model calls the tool by, in pt-BR like the rest of what it reads.
@@ -83,8 +86,11 @@ class AutomatoAgents::Tools::Base < Agents::Tool
     raise NotImplementedError, "#{self.class.name} must implement #call_tool"
   end
 
-  # An earlier call of the run applied the same (AutomatoAgents::Tools::DoneActions::APPLIED).
+  # An earlier call of the run applied the same (AutomatoAgents::Tools::DoneActions::APPLIED). The
+  # actions of a completed procedure are the code's: always done, even after a call of the model.
   def done_in_turn?(arguments)
+    return false if @by_procedure
+
     applied = @run.steps.where(kind: 'tool_call', name: name)
                   .where(AutomatoAgents::Tools::DoneActions.status.in(AutomatoAgents::Tools::DoneActions::APPLIED))
     self.class::ONCE_PER_TURN ? applied.exists? : applied.pluck(:input).include?(arguments.stringify_keys)
@@ -116,6 +122,7 @@ class AutomatoAgents::Tools::Base < Agents::Tool
 
   def trace_output(result)
     output = { 'status' => result.status, **result.details.to_h.stringify_keys }
+    output['procedure'] = true if @by_procedure
     @simulated ? output.merge('simulated' => true) : output
   end
 

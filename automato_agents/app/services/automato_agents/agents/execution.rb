@@ -13,26 +13,40 @@
 # passed, or once a call failed to be recorded. Both bounds keep the turn within the conversation
 # lock (see the time budget in AutomatoAgents::Llm::OpenRouterProvider). The tool calls record
 # their own tool_call steps, between the llm_call steps.
+#
+# With an open form procedure (procedure: its Procedures::Progress), the fields the agent records
+# count in the same rounds (a customer who gives several fields in one message fits even when the
+# model records them one per response). Once they complete the procedure, the run ends before the
+# next request (Agents::ProcedureCompletedSignal), and also when that was the last round or the
+# deadline passed: the code completes the turn, with no answer of the model (no final answer either).
 class AutomatoAgents::Agents::Execution
   # The requests after the first that a turn with tools may make before the final answer.
   MAX_TOOL_ROUNDS = 5
   # Seconds since the run started after which no tool call runs and no request after the first
   # starts (the final answer included).
   TOOL_ROUNDS_DEADLINE = 170
+  # The errors that end the run once the procedure was completed in it, not a failure then.
+  PROCEDURE_STOPS = [
+    AutomatoAgents::Agents::ProcedureCompletedSignal, ::Agents::Runner::MaxTurnsExceeded, AutomatoAgents::Agents::ToolRoundsDeadlineError
+  ].freeze
 
-  def initialize(run:, llm_context:)
+  # procedure: the open Procedures::Progress of the turn, nil without one.
+  def initialize(run:, llm_context:, procedure: nil)
     @run = run
     @llm_context = llm_context
+    @procedure = procedure
   end
 
   # input: the text of the customer messages the turn answers; history_entries: the
   # conversation_history before them. Returns the agent output (the JSON of Agents::Reply), once
-  # its calls are recorded; raises the error of the run, or Turn::BlankTextError without output.
+  # its calls are recorded, or nil when the procedure was completed in the run (the caller
+  # completes it); raises the error of the run, or Turn::BlankTextError without output.
   def output(agent, input, history_entries)
-    @guard = AutomatoAgents::Agents::RoundGuard.new(@run)
+    @guard = AutomatoAgents::Agents::RoundGuard.new(@run, procedure: @procedure)
     @runner = AutomatoAgents::Llm::ContextRunner.new(@llm_context, guard: @guard)
     result = run_agent(agent, input, history_entries)
     raise @guard.recording_error if @guard.recording_error
+    return if procedure_completed?(result.error)
 
     output = result.error ? final_answer(result.error, agent, input) : result.output
     raise AutomatoAgents::Turn::BlankTextError, 'the agent returned no text' if output.blank?
@@ -74,6 +88,10 @@ class AutomatoAgents::Agents::Execution
 
   def max_turns(agent)
     agent.tools.empty? ? 1 : 1 + MAX_TOOL_ROUNDS
+  end
+
+  def procedure_completed?(error)
+    @procedure&.completed_in_turn? && (error.nil? || PROCEDURE_STOPS.any? { |stop| error.is_a?(stop) })
   end
 
   # Called by ai-agents right after each response (agent_thinking right before each request).

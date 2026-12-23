@@ -23,7 +23,10 @@ class AutomatoAgents::Llm::OpenRouterProvider
   #   fails. So the last of these calls, whatever their number, starts before 170 s and ends by
   #   170 + 85 = 255 s, plus the milliseconds of the tools themselves (database writes). The run
   #   starts right after the lock is taken, and the deadline uses the wall clock, like
-  #   MEDIA_TIME_BUDGET. Without tools, nothing changes: one answer call.
+  #   MEDIA_TIME_BUDGET. Without tools, nothing changes: one answer call. The fields of a form
+  #   procedure are recorded within these rounds too; once they complete the procedure, no other
+  #   call starts (Agents::ProcedureCompletedSignal), not even the final answer, and the code
+  #   completes the turn with database writes and the handoff message (milliseconds).
   # - Media calls (#media_context, AutomatoAgents::Media::Converter): no retry, (30 + 30) = 60 s
   #   per call. No conversion starts once Media::TurnInput::MEDIA_TIME_BUDGET (20 s) has passed,
   #   so the media of a turn take at most ~20 + 60 = 80 s, whatever the number of attachments,

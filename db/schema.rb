@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_22_223925) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_23_003902) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -374,6 +374,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_22_223925) do
     t.jsonb "handoff_rules", default: {}, null: false
     t.boolean "draft", default: false, null: false
     t.jsonb "tools", default: {}, null: false
+    t.jsonb "procedures", default: [], null: false
     t.index ["account_id"], name: "index_automato_agents_agent_versions_on_account_id"
     t.index ["team_id", "number"], name: "index_automato_agents_agent_versions_on_team_id_and_number", unique: true
   end
@@ -390,6 +391,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_22_223925) do
     t.text "summary"
     t.bigint "summarized_through_message_id"
     t.integer "unknown_answers_count", default: 0, null: false
+    t.jsonb "procedure_state", default: {}, null: false
     t.index ["account_id"], name: "index_automato_agents_conversation_states_on_account_id"
     t.index ["conversation_id"], name: "index_automato_agents_conversation_states_on_conversation_id", unique: true
     t.index ["team_id"], name: "index_automato_agents_conversation_states_on_team_id"
@@ -459,6 +461,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_22_223925) do
     t.string "handed_off_rule"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "procedure_state", default: {}, null: false
     t.index ["account_id"], name: "index_automato_agents_playground_sessions_on_account_id"
     t.index ["agent_version_id"], name: "index_automato_agents_playground_sessions_on_agent_version_id"
     t.index ["team_id"], name: "index_automato_agents_playground_sessions_on_team_id"

@@ -34,11 +34,12 @@ class SuperAdmin::AutomatoAgents::AgentVersionsController < SuperAdmin::Automato
   private
 
   # The handoff rules and the tools come from structured fields (AutomatoAgents::HandoffRulesField,
-  # AutomatoAgents::AgentToolsField).
+  # AutomatoAgents::AgentToolsField), the procedures from JSON text (AutomatoAgents::ProceduresField).
   def resource_params
     permitted = super.to_h
     permitted[:handoff_rules] = ::AutomatoAgents::HandoffRulesField.stored_value(permitted[:handoff_rules]) if permitted.key?(:handoff_rules)
     permitted[:tools] = ::AutomatoAgents::AgentToolsField.stored_value(permitted[:tools]) if permitted.key?(:tools)
+    permitted[:procedures] = ::AutomatoAgents::ProceduresField.stored_value(permitted[:procedures]) if permitted.key?(:procedures)
     permitted
   end
 

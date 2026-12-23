@@ -88,4 +88,25 @@ RSpec.describe AutomatoAgents::ConversationState do
 
     expect(described_class.count).to eq(0)
   end
+
+  describe 'the form procedure progress' do
+    let(:state) do
+      described_class.for(conversation).tap do |state|
+        state.update!(status: 'paused', unknown_answers_count: 2, procedure_state: { 'key' => 'filtro', 'status' => 'active' })
+      end
+    end
+
+    it 'is kept when the conversation comes back to the agent' do
+      state.activate!
+
+      expect(state.reload).to have_attributes(status: 'active', unknown_answers_count: 0,
+                                              procedure_state: { 'key' => 'filtro', 'status' => 'active' })
+    end
+
+    it 'starts over when the conversation is resolved' do
+      state.start_over!
+
+      expect(state.reload).to have_attributes(status: 'active', unknown_answers_count: 0, procedure_state: {})
+    end
+  end
 end

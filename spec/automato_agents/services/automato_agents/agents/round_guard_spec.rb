@@ -43,4 +43,14 @@ RSpec.describe AutomatoAgents::Agents::RoundGuard do
     expect { guard.before_tool_call! }.to raise_error(first)
     expect { guard.before_request! }.to raise_error(first)
   end
+
+  it 'stops the request after the procedure was completed in the turn, so the code completes it' do
+    procedure = instance_double(AutomatoAgents::Procedures::Progress, completed_in_turn?: false)
+    guard = described_class.new(run, procedure: procedure)
+    guard.before_request!
+    allow(procedure).to receive(:completed_in_turn?).and_return(true)
+
+    expect { guard.before_tool_call! }.not_to raise_error
+    expect { guard.before_request! }.to raise_error(AutomatoAgents::Agents::ProcedureCompletedSignal)
+  end
 end

@@ -6,13 +6,17 @@
 #   no request after the first starts (ToolRoundsDeadlineError), so a turn with tools stays
 #   within the conversation lock (see the time budget in Llm::OpenRouterProvider);
 # - once a model call of the run failed to be recorded (Execution), that error is raised: nothing
-#   more acts or spends outside the ledger.
+#   more acts or spends outside the ledger;
+# - once the form procedure of the turn was completed by the fields recorded (procedure: its
+#   Procedures::Progress), no request after it starts (ProcedureCompletedSignal): the code
+#   completes the turn, without an answer of the model.
 class AutomatoAgents::Agents::RoundGuard
   # The first failure to record a model call of the run, nil while there is none.
   attr_reader :recording_error
 
-  def initialize(run)
+  def initialize(run, procedure: nil)
     @run = run
+    @procedure = procedure
     @requests = 0
   end
 
@@ -27,6 +31,10 @@ class AutomatoAgents::Agents::RoundGuard
   # The first request of the run is always sent: the deadline only bounds the tool rounds.
   def before_request!
     @requests += 1
+    if @procedure&.completed_in_turn? && @recording_error.nil?
+      raise AutomatoAgents::Agents::ProcedureCompletedSignal, 'the procedure was completed: the code completes the turn'
+    end
+
     check! if @requests > 1
   end
 

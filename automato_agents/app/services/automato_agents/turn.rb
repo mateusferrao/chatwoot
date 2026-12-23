@@ -6,6 +6,8 @@
 # the customer's own words in them are what the team knowledge base is searched with.
 # The agent answers with its message and whether the conversation goes to a person
 # (AutomatoAgents::Agents::Reply), by the handoff rules of the version (AutomatoAgents::Handoff).
+# When the fields the agent records complete the form procedure of the version, the code completes
+# the turn instead: the procedure actions (Procedures::Completion) and its handoff.
 # The account monthly budget is checked before calling the AI. On
 # any failure the customer gets the account fallback message and the conversation goes to
 # humans, so it never stays pending on the bot.
@@ -122,13 +124,23 @@ class AutomatoAgents::Turn
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     turn_context = AutomatoAgents::TurnContext.new(run: @run, setting: @setting, llm_context: llm_context, messages: messages)
     agent = turn_context.agent(input: input, use_cheaper_model: use_cheaper_model)
-    execution = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context)
+    execution = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context, procedure: turn_context.procedure)
     output = execution.output(agent, input.text, turn_context.history_entries)
 
     ensure_still_served!
-    # the agent text, or the message of the handoff it chose
-    turn_context.handoff.deliver(output) { |text| record_reply(send_text(text)) }
+    deliver(turn_context, output)
     finish_run('succeeded')
+  end
+
+  # The agent text, or the message of the handoff it chose; or, once the procedure was completed in
+  # the turn, its actions and, while the team still serves the conversation, its handoff message.
+  def deliver(turn_context, output)
+    procedure = turn_context.procedure
+    return turn_context.handoff.deliver(output) { |text| record_reply(send_text(text)) } unless procedure&.completed_in_turn?
+
+    AutomatoAgents::Procedures::Completion.new(run: @run, progress: procedure).apply!
+    ensure_still_served!
+    turn_context.handoff.deliver_procedure(procedure.procedure) { |text| record_reply(send_text(text)) }
   end
 
   def record_reply(reply)

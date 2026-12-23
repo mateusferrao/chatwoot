@@ -6,6 +6,7 @@
   last_replies = playground_last_replies(messages)
   awaiting_reply = playground_session.awaiting_reply?
   handoff_step = playground_handoff_step(playground_session) if playground_session.handed_off?
+  procedure = playground_procedure(playground_session)
 %>
 <% content_for(:title) { t("#{scope}.title", id: playground_session.id) } %>
 <% content_for(:head) { tag.meta("http-equiv": "refresh", content: AutomatoAgents::PlaygroundHelper::REFRESH_SECONDS) } if awaiting_reply %>
@@ -39,6 +40,16 @@
       <% end %>
       <%= render "attribute", label: t("#{scope}.total_cost") do %>
         <span class="tabular-nums">US$ <%= playground_session.total_cost_usd.round(6) %></span>
+      <% end %>
+      <% if procedure %>
+        <%= render "attribute", label: t("#{scope}.procedure", name: procedure[:name]) do %>
+          <div><%= procedure[:status] %></div>
+          <ul class="text-label-small text-n-slate-11">
+            <% procedure[:fields].each do |line| %>
+              <li><%= line %></li>
+            <% end %>
+          </ul>
+        <% end %>
       <% end %>
     </dl>
   </fieldset>
