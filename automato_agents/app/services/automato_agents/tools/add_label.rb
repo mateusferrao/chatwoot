@@ -16,6 +16,13 @@ class AutomatoAgents::Tools::AddLabel < AutomatoAgents::Tools::Base
                 'não aplique nenhuma. Não diga ao cliente que aplicou uma etiqueta.'.freeze
   DESCRIPTION_MAX_CHARS = 150
 
+  # The label in lowercase, as the account keeps its titles.
+  def self.normalized_arguments(arguments)
+    normalized = super
+    normalized[ARGUMENT] = normalized[ARGUMENT].downcase if normalized[ARGUMENT].is_a?(String)
+    normalized
+  end
+
   def self.done_summary(output)
     "etiqueta #{output['label']}"
   end
@@ -44,12 +51,18 @@ class AutomatoAgents::Tools::AddLabel < AutomatoAgents::Tools::Base
 
   # Label titles are lowercase in Chatwoot (Label), so the name of the model is compared in lowercase.
   def call_tool(arguments)
-    label = arguments[ARGUMENT.to_sym].to_s.strip.downcase
-    return invalid_label unless labels.include?(label)
-    return already_present(label) if !@simulated && @conversation.reload.label_list.include?(label)
+    label = labels.find { |title| title.casecmp?(arguments[ARGUMENT.to_sym].to_s.strip) }
+    return invalid_label if label.nil?
+    return already_present(label) if present?(label)
 
     as_team_bot { @conversation.add_labels([label]) } unless @simulated
     Result.new(status: 'applied', message: "Etiqueta \"#{label}\" aplicada.", details: { label: label })
+  end
+
+  def present?(label)
+    return last_simulated_output('applied') { |output| output['label'] == label }.present? if @simulated
+
+    @conversation.reload.label_list.include?(label)
   end
 
   def invalid_label

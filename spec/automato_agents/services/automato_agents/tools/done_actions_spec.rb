@@ -31,7 +31,7 @@ RSpec.describe AutomatoAgents::Tools::DoneActions do
     current = conversation_run
     tool_call(current, 'definir_prioridade', { status: 'set', priority: 'high' })
 
-    expect(described_class.new(current).summaries).to eq(
+    expect(described_class.of(current)).to eq(
       ['nota interna escrita', 'prioridade urgent', 'etiqueta acesso', 'atributo email_compra do contato', 'e-mail do contato atualizado']
     )
   end
@@ -40,7 +40,7 @@ RSpec.describe AutomatoAgents::Tools::DoneActions do
     tool_call(conversation_run(status: 'failed'), 'aplicar_etiqueta', { status: 'applied', label: 'acesso' })
     tool_call(conversation_run(status: 'running'), 'definir_prioridade', { status: 'set', priority: 'urgent' })
 
-    expect(described_class.new(conversation_run).summaries).to eq(['etiqueta acesso', 'prioridade urgent'])
+    expect(described_class.of(conversation_run)).to eq(['etiqueta acesso', 'prioridade urgent'])
   end
 
   it 'reads only the latest calls' do
@@ -48,14 +48,14 @@ RSpec.describe AutomatoAgents::Tools::DoneActions do
     tool_call(earlier, 'definir_prioridade', { status: 'set', priority: 'low' })
     described_class::LIMIT.times { |index| tool_call(earlier, 'aplicar_etiqueta', { status: 'applied', label: "etiqueta#{index}" }) }
 
-    actions = described_class.new(conversation_run).summaries
+    actions = described_class.of(conversation_run)
 
     expect(actions.size).to eq(described_class::LIMIT)
     expect(actions).not_to include('prioridade low')
   end
 
   it 'lists nothing for the first run of a conversation' do
-    expect(described_class.new(conversation_run).summaries).to eq([])
+    expect(described_class.of(conversation_run)).to eq([])
   end
 
   it 'lists, in the playground, the simulated calls of the earlier runs of the same session only' do
@@ -68,6 +68,6 @@ RSpec.describe AutomatoAgents::Tools::DoneActions do
               { status: 'set', priority: 'urgent', simulated: true })
     tool_call(conversation_run, 'aplicar_etiqueta', { status: 'applied', label: 'acesso' })
 
-    expect(described_class.new(session_run.call(session)).summaries).to eq(['nota interna escrita'])
+    expect(described_class.of(session_run.call(session))).to eq(['nota interna escrita'])
   end
 end

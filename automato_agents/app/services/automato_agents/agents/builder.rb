@@ -150,14 +150,13 @@ class AutomatoAgents::Agents::Builder
     "#{HANDOFF_FORMAT}#{(values + [NO_HANDOFF_VALUE]).join("\n")}"
   end
 
-  # The tools of a turn share its run, with the actions done in the earlier turns of its
-  # conversation (or playground session), read once (Run#done_actions). They name labels and attributes of the
-  # account: a data block they cannot close.
+  # The tools of a turn share its run, whose conversation (or playground session) the done actions
+  # are read from. They name labels and attributes of the account: a data block they cannot close.
   def tools_part(tools)
     return if tools.empty?
 
     part = ([TOOLS_HEADER] + tools.map(&:instruction)).join("\n")
-    done_actions = tools.first.run.done_actions.summaries
+    done_actions = AutomatoAgents::Tools::DoneActions.of(tools.first.run)
     return part if done_actions.empty?
 
     actions = done_actions.map { |action| "- #{action.tr(*NEUTRAL_BRACKETS)}" }.join("\n")

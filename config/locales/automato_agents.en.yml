@@ -461,7 +461,7 @@ en:
         simulated: '(simulated, nothing applied)'
         by_procedure: '(procedure completion)'
         truncated: '(text cut at the field limit)'
-        repeated: '(call repeated in the turn, no new attempt)'
+        repeated: '(field already tried in this turn, no new attempt)'
         error: 'error (%{error})'
         statuses:
           applied: 'applied'
@@ -486,7 +486,7 @@ en:
           already_recorded: 'already recorded'
           not_asked: 'field not asked yet, nothing recorded'
           declined: 'customer did not give it (%{attempts}/%{max_attempts})'
-          already_done: 'already done earlier in this conversation, nothing done again'
+          unknown_tool: 'no such tool, nothing done'
       active_version:
         none: 'Default agent (no saved version)'
         version: 'Version %{number}: %{name}'
@@ -506,7 +506,7 @@ en:
         tool_rounds_limit_reasons:
           max_tool_rounds: 'Reason: the tool rounds ran out'
           deadline: 'Reason: the tool rounds deadline passed'
-          no_progress: 'Reason: the calls of the last response did nothing new (repeated or refused)'
+          no_progress: 'Reason: the model repeated calls that did nothing new'
         title: 'Turn #%{id}'
         no_steps: 'No steps recorded'
         step_kind: 'Step'

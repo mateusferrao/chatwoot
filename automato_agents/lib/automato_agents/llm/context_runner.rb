@@ -57,9 +57,10 @@ class AutomatoAgents::Llm::ContextRunner < Agents::Runner
   end
 
   # RubyLLM runs these hooks without rescuing their errors: before_tool_call for any tool name
-  # the model used, before_request once a request is rendered, before it is sent.
+  # the model used (the guard records one the chat does not have), before_request once a request
+  # is rendered, before it is sent.
   def guard_chat(chat)
-    chat.before_tool_call { |_tool_call| @guard.before_tool_call! }
+    chat.before_tool_call { |tool_call| @guard.before_tool_call!(chat.tools.key?(tool_call.name.to_sym) ? nil : tool_call) }
     chat.before_request { |_payload| @guard.before_request! }
   end
 end

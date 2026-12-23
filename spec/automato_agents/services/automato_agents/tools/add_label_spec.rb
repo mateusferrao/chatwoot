@@ -99,6 +99,13 @@ RSpec.describe AutomatoAgents::Tools::AddLabel do
     expect(tool_step.output).to eq('status' => 'applied', 'label' => 'pagamento')
   end
 
+  it 'takes the same label in another case as a repeated call of the turn' do
+    call_tool(etiqueta: 'acesso')
+
+    expect(call_tool(etiqueta: ' ACESSO ')).to eq('Esta ação já foi feita neste turno: nada foi feito de novo. Não a chame outra vez.')
+    expect(run.steps.where(kind: 'tool_call').order(:id).last.output).to eq('status' => 'duplicate')
+  end
+
   it 'applies nothing for a label out of the list and tells the model the valid ones' do
     create(:label, account: account, title: 'outra')
 
@@ -131,6 +138,14 @@ RSpec.describe AutomatoAgents::Tools::AddLabel do
       expect { expect(call_tool(etiqueta: 'acesso')).to eq('Etiqueta "acesso" aplicada.') }.not_to change(ActsAsTaggableOn::Tagging, :count)
 
       expect(tool_step.output).to eq('status' => 'applied', 'label' => 'acesso', 'simulated' => true)
+    end
+
+    it 'takes a label simulated earlier in the session as on the conversation' do
+      call_tool(etiqueta: 'acesso')
+      later = AutomatoAgents::Run.create!(account: account, team: team, playground_session: session, status: 'running', started_at: Time.current)
+
+      expect(described_class.new(run: later, conversation: nil, simulated: true, config: config).execute(nil, etiqueta: 'Acesso'))
+        .to eq('A conversa já tem a etiqueta "acesso".')
     end
 
     it 'records a label out of the list as invalid' do

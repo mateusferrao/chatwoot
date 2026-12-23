@@ -22,9 +22,13 @@ class AutomatoAgents::Tools::Registry
   # nil without one.
   def self.for(version, run:, conversation:, simulated:, procedure: nil)
     config = AutomatoAgents::AgentTools.new(version&.tools)
-    shared = { run: run, conversation: conversation, simulated: simulated, config: config }
-    tools = enabled_keys(config, procedure).map { |tool| TOOLS.fetch(tool).new(**shared) }
-    tools << AutomatoAgents::Tools::RecordField.new(**shared, progress: procedure) if procedure
+    tools = enabled_keys(config, procedure).map do |tool|
+      TOOLS.fetch(tool).new(run: run, conversation: conversation, simulated: simulated, config: config)
+    end
+    if procedure
+      tools << AutomatoAgents::Tools::RecordField.new(run: run, conversation: conversation, simulated: simulated, config: config,
+                                                      progress: procedure)
+    end
     tools.select(&:available?)
   end
 

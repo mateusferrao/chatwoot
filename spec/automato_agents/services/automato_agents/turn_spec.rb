@@ -1561,6 +1561,14 @@ RSpec.describe AutomatoAgents::Turn do
       create(:automato_agents_agent_version, team: team, tools: { 'add_label' => { 'enabled' => true, 'labels' => %w[acesso pagamento] } })
     end
 
+    # One tool call per response for all the tool rounds, never two responses in a row without an
+    # effect: a label applied, then one out of the list, and so on.
+    def responses_doing_something_each_round
+      create(:label, account: account, title: 'conteudo')
+      create(:automato_agents_agent_version, team: team, tools: { 'add_label' => { 'enabled' => true, 'labels' => %w[acesso pagamento conteudo] } })
+      %w[acesso outra0 pagamento outra1 conteudo outra2].map { |label| tool_call_response(label) }
+    end
+
     # A response of the model that calls aplicar_etiqueta (or the given tool name) with the given
     # label. Each call has its own id: RubyLLM skips a call whose id already has a result.
     def tool_call_response(label, name: 'aplicar_etiqueta')
@@ -1655,10 +1663,7 @@ RSpec.describe AutomatoAgents::Turn do
       let(:rounds) { 1 + AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS }
 
       before do
-        save_version_with_labels
-        # each round does something: a label applied, or the model told the label is out of the list
-        labels = %w[acesso pagamento] + Array.new(rounds - 2) { |index| "outra#{index}" }
-        stub_request(:post, completions_url).to_return(*labels.map { |label| tool_call_response(label) }, json_response)
+        stub_request(:post, completions_url).to_return(*responses_doing_something_each_round, json_response)
         deliver('Não consigo acessar')
         run_scheduled_turns
       end
@@ -1680,11 +1685,11 @@ RSpec.describe AutomatoAgents::Turn do
         expect(run).to have_attributes(status: 'succeeded', error_class: nil)
         expect(run.steps.map(&:kind)).to eq((%w[llm_call tool_call] * rounds) + %w[tool_rounds_limit llm_call message_sent])
         expect(run.steps.where(kind: 'tool_call').order(:position).map { |step| step.output['status'] })
-          .to eq(%w[applied applied] + (['invalid'] * (rounds - 2)))
+          .to eq(%w[applied invalid] * (rounds / 2))
         expect(run.steps.find_by!(kind: 'tool_rounds_limit').output)
           .to eq('reason' => 'max_tool_rounds', 'max_tool_rounds' => AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS)
         expect(AutomatoAgents::UsageEntry.where(run: run).count).to eq(rounds + 1)
-        expect(conversation.reload).to have_attributes(label_list: %w[acesso pagamento], status: 'pending')
+        expect(conversation.reload).to have_attributes(label_list: %w[acesso pagamento conteudo], status: 'pending')
         expect(bot_replies.map(&:content)).to eq([agent_reply])
       end
     end
@@ -1696,7 +1701,8 @@ RSpec.describe AutomatoAgents::Turn do
       deliver('Não consigo acessar')
       run_scheduled_turns
 
-      expect(a_list_of_requests.size).to eq(2 + AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS)
+      # the same invalid call twice is a loop: the final answer is the third request
+      expect(a_list_of_requests.size).to eq(3)
       run = AutomatoAgents::Run.sole
       expect(run).to have_attributes(status: 'failed', error_class: 'AutomatoAgents::Turn::BlankTextError')
       expect(run.steps.map(&:kind).last(3)).to eq(%w[tool_rounds_limit llm_call error])
@@ -1705,9 +1711,8 @@ RSpec.describe AutomatoAgents::Turn do
     end
 
     it 'fails as before, without the final answer, when the tool rounds ran out past the final answer deadline' do
-      save_version_with_labels
       rounds = 1 + AutomatoAgents::Agents::Execution::MAX_TOOL_ROUNDS
-      stub_request(:post, completions_url).to_return { tool_call_response('outra') }
+      stub_request(:post, completions_url).to_return(*responses_doing_something_each_round)
       calls = 0
       # the tools of the last round run past the deadline of the final answer
       allow(AutomatoAgents::Tools::Registry).to receive(:for).and_wrap_original do |registry_for, *arguments, **options|
@@ -1785,8 +1790,36 @@ RSpec.describe AutomatoAgents::Turn do
 
       expect(a_list_of_requests.size).to eq(2)
       expect(conversation.reload.label_list).to be_empty
-      expect(AutomatoAgents::Run.sole.steps.map(&:kind)).to eq(%w[llm_call llm_call message_sent])
+      run = AutomatoAgents::Run.sole
+      expect(run.steps.map(&:kind)).to eq(%w[llm_call tool_call llm_call message_sent])
+      expect(AutomatoAgents::RunStepsField.tool_call_summary(run.steps.find_by!(kind: 'tool_call')))
+        .to eq('default_api:aplicar_etiqueta "acesso": no such tool, nothing done')
       expect(bot_replies.map(&:content)).to eq([agent_reply])
+    end
+
+    it 'ends the tool rounds when the model calls a tool it does not have again' do
+      save_version_with_labels
+      unknown_calls = Array.new(2) { tool_call_response('acesso', name: 'default_api:aplicar_etiqueta') }
+      stub_request(:post, completions_url).to_return(*unknown_calls, json_response)
+
+      deliver('Não consigo acessar')
+      run_scheduled_turns
+
+      expect(a_list_of_requests.size).to eq(3)
+      run = AutomatoAgents::Run.sole
+      expect(run.steps.find_by!(kind: 'tool_rounds_limit').output['reason']).to eq('no_progress')
+      expect(run.steps.where(kind: 'tool_call').map { |step| step.output['status'] }).to eq(%w[unknown_tool unknown_tool])
+    end
+
+    it 'ends the tool rounds when the model repeats an invalid call' do
+      save_version_with_labels
+      stub_request(:post, completions_url).to_return(tool_call_response('outra'), tool_call_response('outra'), json_response)
+
+      deliver('Não consigo acessar')
+      run_scheduled_turns
+
+      expect(a_list_of_requests.size).to eq(3)
+      expect(AutomatoAgents::Run.sole.steps.find_by!(kind: 'tool_rounds_limit').output['reason']).to eq('no_progress')
     end
 
     it 'calls no tool and makes no more requests once a model call failed to be recorded, failing the turn with that error' do
@@ -1953,18 +1986,19 @@ RSpec.describe AutomatoAgents::Turn do
 
       # seen in production (playground #9, turn #54): after the note, the model kept writing it again
       # until the rounds ran out
-      it 'ends the tool rounds once every call of a response did nothing new, asking for the final answer' do
+      it 'ends the tool rounds once the model repeats a call that did nothing, asking for the final answer' do
         stub_request(:post, completions_url).to_return(
-          call_response('escrever_nota_interna', nota: note), call_response('escrever_nota_interna', nota: 'Outra nota'), json_response
+          call_response('escrever_nota_interna', nota: note), *Array.new(2) { call_response('escrever_nota_interna', nota: 'Outra nota') },
+          json_response
         )
 
         deliver('Quero o reembolso da minha compra')
         run_scheduled_turns
 
         requests = a_list_of_requests
-        expect(requests.size).to eq(3)
+        expect(requests.size).to eq(4)
         run = AutomatoAgents::Run.sole
-        expect(run.steps.map(&:kind)).to eq(%w[llm_call tool_call llm_call tool_call tool_rounds_limit llm_call message_sent])
+        expect(run.steps.map(&:kind)).to eq((%w[llm_call tool_call] * 3) + %w[tool_rounds_limit llm_call message_sent])
         expect(run.steps.find_by!(kind: 'tool_rounds_limit').output['reason']).to eq('no_progress')
         final_request = JSON.parse(requests.last.body)
         expect(final_request).to include('tool_choice' => 'none')
@@ -1988,36 +2022,67 @@ RSpec.describe AutomatoAgents::Turn do
         expect(conversation.reload.priority).to eq('high')
       end
 
-      it 'does not apply again a call the same as an action of an earlier turn, but writes a new note' do
-        answer_with_note_and_priority
+      it 'ends the tool rounds after two responses in a row that did nothing new' do
         stub_request(:post, completions_url).to_return(
-          parallel_response(['definir_prioridade', { prioridade: 'urgent' }], ['escrever_nota_interna', { nota: 'Nota nova' }]),
-          call_response('definir_prioridade', prioridade: 'high'), json_response
+          call_response('escrever_nota_interna', nota: note), call_response('escrever_nota_interna', nota: 'Outra nota'),
+          call_response('escrever_nota_interna', nota: 'Mais uma nota'), json_response
         )
 
-        deliver('E qual é o prazo?')
+        deliver('Quero o reembolso da minha compra')
         run_scheduled_turns
 
-        run = AutomatoAgents::Run.order(:id).last
-        expect(run.steps.where(kind: 'tool_call').order(:position).map { |step| [step.name, step.output['status']] }).to eq(
-          [%w[definir_prioridade already_done], %w[escrever_nota_interna written], %w[definir_prioridade set]]
-        )
-        expect(chat_messages_sent(a_list_of_requests[-2]).find { |role, _content| role == 'tool' }.last)
-          .to eq('Esta ação já foi feita antes nesta conversa: nada foi feito de novo. Não a chame outra vez.')
-        expect(conversation.messages.where(private: true).order(:id).pluck(:content)).to eq([note, 'Nota nova'])
-        expect(conversation.reload.priority).to eq('high')
+        expect(a_list_of_requests.size).to eq(4)
+        expect(AutomatoAgents::Run.sole.steps.find_by!(kind: 'tool_rounds_limit').output['reason']).to eq('no_progress')
       end
 
-      it 'ends the tool rounds when the model only repeats an action of an earlier turn' do
+      # the probe of the review: a call of the turn before that does nothing now, then a new action
+      it 'goes on after one response that did nothing new, applying the action of the next one' do
         answer_with_note_and_priority
-        stub_request(:post, completions_url).to_return(call_response('definir_prioridade', prioridade: 'urgent'), json_response)
+        stub_request(:post, completions_url).to_return(
+          call_response('definir_prioridade', prioridade: 'urgent'), call_response('escrever_nota_interna', nota: 'Nota nova'), json_response
+        )
 
         deliver('E qual é o prazo?')
         run_scheduled_turns
 
         run = AutomatoAgents::Run.order(:id).last
-        expect(run.steps.map(&:kind)).to eq(%w[llm_call tool_call tool_rounds_limit llm_call message_sent])
-        expect(run.steps.find_by!(kind: 'tool_call').output['status']).to eq('already_done')
+        expect(run.steps.where(kind: 'tool_call').order(:position).map { |step| [step.name, step.output['status']] })
+          .to eq([%w[definir_prioridade already_present], %w[escrever_nota_interna written]])
+        expect(run.steps.where(kind: 'tool_rounds_limit')).to be_empty
+        expect(conversation.messages.where(private: true).order(:id).pluck(:content)).to eq([note, 'Nota nova'])
+      end
+
+      it 'sets a priority again once it was changed in between (urgent, high, urgent)' do
+        stub_request(:post, completions_url).to_return(
+          call_response('definir_prioridade', prioridade: 'urgent'), json_response,
+          call_response('definir_prioridade', prioridade: 'HIGH'), json_response,
+          call_response('definir_prioridade', prioridade: ' urgent '), json_response
+        )
+
+        ['Quero o reembolso', 'Na verdade não é tão urgente', 'Agora é urgente, perdi o prazo'].each do |content|
+          deliver(content)
+          run_scheduled_turns
+        end
+
+        statuses = AutomatoAgents::Run.order(:id).map { |run| run.steps.find_by!(kind: 'tool_call').output.values_at('status', 'priority') }
+        expect(statuses).to eq([%w[set urgent], %w[set high], %w[set urgent]])
+        expect(conversation.reload.priority).to eq('urgent')
+      end
+
+      it 'escalates the priority again after a person lowered it' do
+        stub_request(:post, completions_url).to_return(
+          call_response('definir_prioridade', prioridade: 'urgent'), json_response,
+          call_response('definir_prioridade', prioridade: 'urgent'), json_response
+        )
+        deliver('Quero o reembolso')
+        run_scheduled_turns
+        conversation.reload.update!(priority: 'high')
+
+        deliver('Isso é muito urgente!')
+        run_scheduled_turns
+
+        expect(AutomatoAgents::Run.order(:id).last.steps.find_by!(kind: 'tool_call').output['status']).to eq('set')
+        expect(conversation.reload.priority).to eq('urgent')
       end
 
       it 'applies the calls of one response (parallel calls) in one round' do

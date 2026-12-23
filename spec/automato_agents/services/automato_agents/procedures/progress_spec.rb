@@ -46,15 +46,36 @@ RSpec.describe AutomatoAgents::Procedures::Progress do
     expect(current.record('email', 'ana@exemplo.com').status).to eq('already_recorded')
   end
 
-  it 'counts one attempt for the same invalid value given again in the turn, with the same answer' do
+  it 'counts one attempt per field in a turn, whatever the refusals after the first' do
+    progress.next_field_asked!
     current = progress
     first = current.record('email', 'ana@gmail')
-    again = current.record('email', ' ana@gmail ')
 
     expect(first).to have_attributes(status: 'retry', attempts: 1, repeated: nil)
-    expect(again).to have_attributes(status: 'retry', attempts: 1, reason: first.reason, repeated: true)
-    expect(current.record('email', 'ana@hotmail').status).to eq('not_informed')
-    expect(progress.attempts(procedure.field('email'))).to eq(2)
+    expect(current.record('email', ' ana@gmail ')).to have_attributes(status: 'retry', attempts: 1, reason: first.reason, repeated: true)
+    expect(current.record('email', 'ana@hotmail')).to have_attributes(status: 'retry', attempts: 1, repeated: true)
+    expect(current.record('email', '')).to have_attributes(status: 'retry', attempts: 1, repeated: true)
+    expect(current.record('email', 'nao_informado')).to have_attributes(status: 'declined', attempts: 1, repeated: true)
+    expect(progress.attempts(procedure.field('email'))).to eq(1)
+    expect(current.record('email', 'ana@gmail.com').status).to eq('valid')
+  end
+
+  it 'counts one attempt for each field refused in the turn' do
+    current = progress
+    current.record('email', 'ana')
+
+    expect(current.record('motivo', 'outro')).to have_attributes(status: 'retry', attempts: 1, repeated: nil)
+  end
+
+  it 'reads the spellings of nao_informado as it, never as the value of a field' do
+    session.update!(procedure_state: { 'key' => 'filtro', 'fields' => { 'produto' => { 'asked' => true } } })
+
+    ['Não informado', 'NÃO_INFORMADO', ' nao informado '].each do |raw|
+      expect(described_class.not_informed_value?(raw)).to be(true)
+    end
+    expect(described_class.not_informed_value?('não informou')).to be(false)
+    expect(progress.record('produto', 'não_informado')).to have_attributes(status: 'declined', attempts: 1)
+    expect(progress.value(procedure.field('produto'))).to be_nil
   end
 
   it 'counts the same invalid value again in another turn' do
@@ -68,7 +89,7 @@ RSpec.describe AutomatoAgents::Procedures::Progress do
     current = progress
 
     expect(current.record('email', 'nao_informado')).to have_attributes(status: 'declined', attempts: 1)
-    expect(current.record('email', 'NAO_INFORMADO')).to have_attributes(status: 'declined', attempts: 1, repeated: true)
+    expect(current.record('email', 'Não informado')).to have_attributes(status: 'declined', attempts: 1, repeated: true)
     expect(session.reload.procedure_state['fields']['email']).to eq('attempts' => 1, 'asked' => true)
     expect(current).not_to be_completing
 
