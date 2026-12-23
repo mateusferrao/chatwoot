@@ -12,7 +12,10 @@
 # is applied and the model is told so. A call the turn already applied (the same tool with the same
 # arguments; for a tool done once per turn, any earlier call, ONCE_PER_TURN) applies nothing again,
 # and the model is told it is done (status duplicate), as a model that calls one tool per response
-# sometimes repeats one. The actions of a completed form procedure are done through these tools
+# sometimes repeats one. A call the same as an action of an earlier turn of the conversation (or of
+# the playground session), as the agent instructions list them (Run#done_actions, read once),
+# applies nothing again either (status already_done), except for the tools a new call of which may
+# bring something new (DONE_BEFORE_SKIPS false, e.g. a note). The actions of a completed form procedure are done through these tools
 # too, by the code (Procedures::Completion): their steps are marked procedure: true.
 class AutomatoAgents::Tools::Base < Agents::Tool
   # status: what the call did, for the trace; message: what the model reads; details: more of the
@@ -20,6 +23,12 @@ class AutomatoAgents::Tools::Base < Agents::Tool
   Result = Struct.new(:status, :message, :details, keyword_init: true)
   # Whether the tool acts once per turn, whatever the arguments (e.g. the private note).
   ONCE_PER_TURN = false
+  # Whether a call the same as an action of an earlier turn applies nothing (already_done).
+  DONE_BEFORE_SKIPS = true
+  # The statuses of a call that did nothing new (no action, no field recorded), with the repeated
+  # refusals of a procedure field: a response whose calls all end so makes no progress
+  # (Agents::RoundGuard).
+  NO_PROGRESS_STATUSES = %w[duplicate already_done not_asked already_recorded].freeze
 
   attr_reader :run
 
@@ -67,6 +76,8 @@ class AutomatoAgents::Tools::Base < Agents::Tool
     started_at = Time.current
     result = if done_in_turn?(arguments)
                duplicate
+             elsif done_before?(arguments)
+               already_done
              elsif @simulated || @run.still_served?
                call_tool(arguments)
              else
@@ -94,6 +105,16 @@ class AutomatoAgents::Tools::Base < Agents::Tool
     applied = @run.steps.where(kind: 'tool_call', name: name)
                   .where(AutomatoAgents::Tools::DoneActions.status.in(AutomatoAgents::Tools::DoneActions::APPLIED))
     self.class::ONCE_PER_TURN ? applied.exists? : applied.pluck(:input).include?(arguments.stringify_keys)
+  end
+
+  def done_before?(arguments)
+    return false if @by_procedure || !self.class::DONE_BEFORE_SKIPS
+
+    @run.done_actions.include?(name, arguments.stringify_keys)
+  end
+
+  def already_done
+    Result.new(status: 'already_done', message: 'Esta ação já foi feita antes nesta conversa: nada foi feito de novo. Não a chame outra vez.')
   end
 
   def duplicate

@@ -3,7 +3,7 @@ require 'administrate/field/base'
 # The steps of an agent turn, in order, with what each one received and returned.
 class AutomatoAgents::RunStepsField < Administrate::Field::Base
   # The marks of a tool_call step output, by the text that tells them.
-  MARKS = { 'truncated' => 'truncated', 'procedure' => 'by_procedure', 'simulated' => 'simulated' }.freeze
+  MARKS = { 'truncated' => 'truncated', 'repeated' => 'repeated', 'procedure' => 'by_procedure', 'simulated' => 'simulated' }.freeze
 
   def self.searchable?
     false

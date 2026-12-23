@@ -11,7 +11,11 @@
 #   more acts or spends outside the ledger;
 # - once every required field of the form procedure of the turn is done (procedure: its
 #   Procedures::Progress, completing), no request after the calls of that response starts
-#   (ProcedureCompletedSignal): the code completes the turn, without an answer of the model.
+#   (ProcedureCompletedSignal): the code completes the turn, without an answer of the model;
+# - once every tool call of a response did nothing new (NoProgressSignal: all recorded with a
+#   Tools::Base::NO_PROGRESS_STATUSES status or as a repeated refusal, e.g. a note written again,
+#   or a field the customer was not asked recorded as not informed), no other tool round starts and
+#   the run goes to the final answer: a model that repeats calls does not use up the rounds.
 class AutomatoAgents::Agents::RoundGuard
   # The first failure to record a model call of the run, nil while there is none.
   attr_reader :recording_error
@@ -26,6 +30,7 @@ class AutomatoAgents::Agents::RoundGuard
   # The next request is the final answer, with no tool call allowed: it may start until the later
   # deadline of the final answer.
   def final_answer!
+    @final_answer = true
     @deadline = AutomatoAgents::Agents::Execution::FINAL_ANSWER_DEADLINE
   end
 
@@ -44,10 +49,29 @@ class AutomatoAgents::Agents::RoundGuard
       raise AutomatoAgents::Agents::ProcedureCompletedSignal, 'the procedure is complete: the code completes the turn'
     end
 
-    check! if @requests > 1
+    return if @requests == 1
+
+    check!
+    raise AutomatoAgents::Agents::NoProgressSignal, 'the tool calls of the last response did nothing new' if round_without_progress?
   end
 
   private
+
+  # The tool_call steps after the llm_call step of the last response are its calls.
+  def round_without_progress?
+    return false if @final_answer
+
+    steps = @run.steps
+    last_response = steps.where(kind: 'llm_call').maximum(:position)
+    return false if last_response.nil?
+
+    outputs = steps.where(kind: 'tool_call').where(AutomatoAgents::Step.arel_table[:position].gt(last_response)).pluck(:output)
+    outputs.any? && outputs.all? { |output| no_progress?(output) }
+  end
+
+  def no_progress?(output)
+    AutomatoAgents::Tools::Base::NO_PROGRESS_STATUSES.include?(output['status']) || output['repeated'] == true
+  end
 
   def check!
     raise @recording_error if @recording_error

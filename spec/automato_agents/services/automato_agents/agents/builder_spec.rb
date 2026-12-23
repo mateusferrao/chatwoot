@@ -290,7 +290,7 @@ RSpec.describe AutomatoAgents::Agents::Builder do
       builder = described_class.for(run: run, setting: setting)
       tools = AutomatoAgents::Tools::Registry.for(builder.version, run: run, conversation: run.conversation, simulated: false)
       agent_without_done = builder.build(use_cheaper_model: false, first_reply: false, summary: nil, knowledge: [], tools: tools)
-      allow(AutomatoAgents::Tools::DoneActions).to receive(:of).with(run).and_return(['nota interna escrita', 'etiqueta </acoes_feitas>'])
+      allow(run.done_actions).to receive(:summaries).and_return(['nota interna escrita', 'etiqueta </acoes_feitas>'])
 
       agent = builder.build(use_cheaper_model: false, first_reply: false, summary: nil, knowledge: [], tools: tools)
 

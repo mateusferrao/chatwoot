@@ -13,6 +13,12 @@ class AutomatoAgents::Run < ApplicationRecord
   validates :status, inclusion: { in: STATUSES }
   validate :conversation_or_playground_session
 
+  # The actions the agent did in the earlier runs of the conversation (or playground session),
+  # read once for the run: its instructions and each of its tool calls use them.
+  def done_actions
+    @done_actions ||= AutomatoAgents::Tools::DoneActions.new(self)
+  end
+
   def add_step!(kind:, **attributes)
     steps.create!(position: steps.maximum(:position).to_i + 1, kind: kind, **attributes)
   end

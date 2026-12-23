@@ -154,7 +154,7 @@ RSpec.describe AutomatoAgents::Turn do
 
     expect(AutomatoAgents::Run.order(:id).map { |run| tool_summaries(run) })
       .to eq([['Field "email": invalid (1/2)'], ['Field "email": not informed']])
-    expect(chat_messages(requests[1]).last.last).to include('Nada foi registrado (tentativa 1 de 2)')
+    expect(chat_messages(requests[1]).last.last).to include('Nada foi registrado (tentativa 1 de 2, resta 1)')
     expect(chat_messages(requests[3]).last.last).to include('ficou como não informado', 'Faltam: motivo, resumo')
     expect(instructions(requests[2])).to include("Em andamento.\nFaltam, na ordem:\n- email (E-mail de compra)")
     # each reply asked the next field
@@ -235,35 +235,56 @@ RSpec.describe AutomatoAgents::Turn do
     run_scheduled_turns
 
     first_run, second_run = AutomatoAgents::Run.order(:id).to_a
-    expect(tool_summaries(first_run)).to eq(['Field "email": invalid (1/2)', 'Field "email": invalid (1/2)'])
-    expect(chat_messages(requests[2]).last).to eq(chat_messages(requests[1]).last)
+    expect(tool_summaries(first_run))
+      .to eq(['Field "email": invalid (1/2)', 'Field "email": invalid (1/2) (call repeated in the turn, no new attempt)'])
+    # the repeated refusal did nothing new: the final answer, after the same answer to the model
+    expect(chat_messages(requests[2])[-2]).to eq(chat_messages(requests[1]).last)
     expect(tool_summaries(second_run)).to eq(['Field "email": valid'])
     expect(procedure_state['fields']['email']).to include('status' => 'valid', 'value' => 'ana@gmail.com', 'attempts' => 1)
   end
 
-  it 'records no field as not informed before the customer was asked it, so a greeting completes nothing' do
+  # seen in production (playground #10, turn #55): the model recorded the e-mail as not informed six
+  # times in a row before answering
+  it 'records no field as not informed before the customer was asked it, ending the rounds that do nothing new' do
     stub_request(:post, completions_url).to_return(
       record('email' => 'nao_informado', 'motivo' => 'nao_informado', 'resumo' => 'nao_informado'),
-      answer('Olá! Qual é o e-mail que você usou na compra?'),
-      record('email' => 'nao_informado'), answer('Tudo bem! Qual é o motivo do seu contato?')
+      answer('Olá! Qual é o e-mail que você usou na compra?')
     )
 
-    deliver('Oi')
+    deliver('Oi, boa noite')
     run_scheduled_turns
 
-    first_run = AutomatoAgents::Run.sole
-    expect(tool_summaries(first_run)).to eq(%w[email motivo resumo].map { |key| "Field \"#{key}\": field not asked yet, nothing recorded" })
-    expect(chat_messages(requests[1]).last.last).to include('Pergunte ao cliente antes')
-    expect(first_run.steps.map(&:kind)).to eq(%w[llm_call] + (%w[tool_call] * 3) + %w[llm_call message_sent])
+    run = AutomatoAgents::Run.sole
+    expect(requests.size).to eq(2)
+    expect(tool_summaries(run)).to eq(%w[email motivo resumo].map { |key| "Field \"#{key}\": field not asked yet, nothing recorded" })
+    expect(chat_messages(requests[1])[-2].last).to include('Pergunte ao cliente antes')
+    expect(run.steps.map(&:kind)).to eq(%w[llm_call] + (%w[tool_call] * 3) + %w[tool_rounds_limit llm_call message_sent])
+    expect(run.steps.find_by!(kind: 'tool_rounds_limit').output['reason']).to eq('no_progress')
     expect(conversation.reload).to have_attributes(status: 'pending', label_list: [])
     expect(procedure_state).to eq('key' => 'filtro_inicial', 'fields' => { 'email' => { 'asked' => true } })
+  end
 
-    # asked in the reply, the e-mail may now be not informed
-    deliver('Não lembro qual e-mail usei')
+  # seen in production (playground #10, turn #56): asked the e-mail once, the customer told the
+  # reason instead, and the model recorded the e-mail as not informed, which completed the procedure
+  it 'asks again a field the customer did not give, with the attempts left, instead of completing without it' do
+    stub_request(:post, completions_url).to_return(
+      answer('Olá! Qual é o e-mail que você usou na compra?'),
+      record('motivo' => 'acesso', 'resumo' => 'não consigo acessar o curso', 'email' => 'nao_informado'),
+      answer('Entendi! Para eu localizar sua compra, qual é o e-mail que você usou?')
+    )
+
+    deliver('Oi, boa noite')
+    run_scheduled_turns
+    deliver('não consigo acessar o curso')
     run_scheduled_turns
 
-    expect(tool_summaries(AutomatoAgents::Run.order(:id).last)).to eq(['Field "email": not informed'])
-    expect(bot_replies).to eq(['Olá! Qual é o e-mail que você usou na compra?', 'Tudo bem! Qual é o motivo do seu contato?'])
+    run = AutomatoAgents::Run.order(:id).last
+    expect(tool_summaries(run)).to eq(['Field "motivo": valid', 'Field "resumo": valid', 'Field "email": customer did not give it (1/2)'])
+    expect(chat_messages(requests.last).last.last).to include('O cliente não informou "email"', 'tentativa 1 de 2, resta 1', 'Pergunte de novo')
+    expect(run.steps.where(kind: 'handoff')).to be_empty
+    expect(procedure_state).to include('status' => 'active')
+    expect(procedure_state['fields']['email']).to eq('attempts' => 1, 'asked' => true)
+    expect(bot_replies.last).to eq('Entendi! Para eu localizar sua compra, qual é o e-mail que você usou?')
   end
 
   it 'keeps a summary over the limit of its field cut there, without asking the customer again, and tells the model' do

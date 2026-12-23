@@ -325,7 +325,7 @@ en:
     step_kinds:
       llm_call: 'Model call'
       tool_call: 'Tool call'
-      tool_rounds_limit: 'Tool rounds over (round or time limit): final answer without tools'
+      tool_rounds_limit: 'Tool rounds over: final answer without tools'
       handoff: 'Handoff'
       message_sent: 'Message sent'
       guardrail: 'Guardrail'
@@ -461,6 +461,7 @@ en:
         simulated: '(simulated, nothing applied)'
         by_procedure: '(procedure completion)'
         truncated: '(text cut at the field limit)'
+        repeated: '(call repeated in the turn, no new attempt)'
         error: 'error (%{error})'
         statuses:
           applied: 'applied'
@@ -484,6 +485,8 @@ en:
           unknown_field: 'no such field, nothing recorded'
           already_recorded: 'already recorded'
           not_asked: 'field not asked yet, nothing recorded'
+          declined: 'customer did not give it (%{attempts}/%{max_attempts})'
+          already_done: 'already done earlier in this conversation, nothing done again'
       active_version:
         none: 'Default agent (no saved version)'
         version: 'Version %{number}: %{name}'
@@ -500,6 +503,10 @@ en:
         stuck: 'Interrupted: still processing after %{minutes} minutes (the worker probably restarted). Click Reprocess to try again.'
         file_hint: 'PDF (read with OCR), DOCX, XLSX, TXT or CSV, up to the account limit. A FAQ needs no file.'
       runs:
+        tool_rounds_limit_reasons:
+          max_tool_rounds: 'Reason: the tool rounds ran out'
+          deadline: 'Reason: the tool rounds deadline passed'
+          no_progress: 'Reason: the calls of the last response did nothing new (repeated or refused)'
         title: 'Turn #%{id}'
         no_steps: 'No steps recorded'
         step_kind: 'Step'

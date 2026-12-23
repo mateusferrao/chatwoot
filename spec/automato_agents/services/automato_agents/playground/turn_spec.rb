@@ -417,6 +417,20 @@ RSpec.describe AutomatoAgents::Playground::Turn do
       instructions = chat_messages_sent(agent_requests.last).first.last
       expect(instructions).to include("<acoes_feitas>\n- etiqueta acesso\n</acoes_feitas>")
     end
+
+    it 'does not simulate again a call the same as an action simulated in an earlier turn of the session' do
+      tool_call = { status: 200, body: tool_call_body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      answer = { status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      stub_request(:post, completions_url).to_return(tool_call, answer, tool_call, answer)
+      customer_writes('Não consigo acessar o curso')
+      run_turn
+      customer_writes('Continuo sem acesso')
+      run_turn
+
+      run = AutomatoAgents::Run.order(:id).last
+      expect(run.steps.find_by!(kind: 'tool_call').output).to eq('status' => 'already_done', 'simulated' => true)
+      expect(run.steps.find_by!(kind: 'tool_rounds_limit').output['reason']).to eq('no_progress')
+    end
   end
 
   describe 'form procedure' do

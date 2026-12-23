@@ -10,6 +10,9 @@ class AutomatoAgents::Llm::ContextRunner < Agents::Runner
   # The result of a tool call of the last response that did not run, as the guard stopped the run
   # before it: the API refuses a tool call without a result.
   SKIPPED_TOOL_RESULT = 'não executada: limite de tempo do turno'.freeze
+  # Asks for the answer after the tool calls, so the model tells the customer only what was done.
+  FINAL_ANSWER_REMINDER = 'Responda agora ao cliente com o JSON, com base no que já foi feito. ' \
+                          'Só diga que passou a conversa para a equipe se marcar a passagem.'.freeze
 
   def initialize(llm_context, guard: nil)
     super()
@@ -20,10 +23,12 @@ class AutomatoAgents::Llm::ContextRunner < Agents::Runner
   # One more request on the chat of the last run (its history, tool calls and results included),
   # where no tool may be called (tool_choice none; RubyLLM's OpenRouter provider then leaves the
   # tools out of the request), so the model answers with the response format of the agent. The
-  # tool calls of the last response that did not run get SKIPPED_TOOL_RESULT first.
+  # tool calls of the last response that did not run get SKIPPED_TOOL_RESULT first, then a user
+  # message asks for the answer (FINAL_ANSWER_REMINDER).
   # Returns the RubyLLM::Message of the response.
   def final_answer
     answer_skipped_tool_calls
+    @chat.add_message(role: :user, content: FINAL_ANSWER_REMINDER)
     @chat.with_tool_options(choice: :none)
     @chat.generate
   end

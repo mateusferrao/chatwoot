@@ -13,11 +13,14 @@ class AutomatoAgents::Tools::PrivateNote < AutomatoAgents::Tools::Base
   NAME = 'escrever_nota_interna'.freeze
   ARGUMENT = 'nota'.freeze
   MAX_CHARS = 2_000
-  # One note per turn, with everything in it.
+  # One note per turn, with everything in it; a note of a later turn may bring something new.
   ONCE_PER_TURN = true
+  DONE_BEFORE_SKIPS = false
   DESCRIPTION = 'Escreve uma nota interna na conversa, para a equipe. O cliente não vê a nota.'.freeze
   INSTRUCTION = "- #{NAME}: escreva uma nota interna para a equipe quando as instruções pedirem, no formato que elas derem " \
-                "(até #{MAX_CHARS} caracteres), uma só por turno, com tudo nela. Não diga ao cliente que escreveu uma nota.".freeze
+                "(até #{MAX_CHARS} caracteres), uma só por turno, com tudo nela. Escreva só fatos ditos na conversa ou dados " \
+                'das instruções: não invente datas, horários nem dados; o que não souber, omita. ' \
+                'Não diga ao cliente que escreveu uma nota.'.freeze
 
   # The note is long: the trace shows the tool and its status only.
   def self.trace_value(_input)
