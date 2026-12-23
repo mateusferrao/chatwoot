@@ -177,6 +177,21 @@ RSpec.describe 'Super Admin automato agents runs', type: :request do
                               'Update contact "email": email of another contact, nothing saved', 'Set priority "urgent": set')
     end
 
+    it 'tells why the agent was asked again to agree its answer and its handoff, and a value the customer did not write' do
+      run = create_run
+      run.add_step!(kind: 'guardrail', name: 'handoff_claim', output: { resposta: 'Passei para a equipe.' })
+      run.add_step!(kind: 'guardrail', name: 'handoff_claim_kept', output: { resposta: 'Encaminhei para a equipe.' })
+      run.add_step!(kind: 'tool_call', name: 'atualizar_contato', input: { campo: 'email', valor: 'x@exemplo.com' },
+                    output: { status: 'not_in_conversation', field: 'email' })
+
+      get "/super_admin/automato_agents/runs/#{run.id}"
+
+      body = CGI.unescapeHTML(response.body)
+      expect(body).to include(I18n.t('automato_agents.super_admin.runs.guardrails.handoff_claim'),
+                              I18n.t('automato_agents.super_admin.runs.guardrails.handoff_claim_kept'),
+                              'Update contact "email": a value the customer did not write, nothing done')
+    end
+
     it 'links the team page to the runs of the team' do
       get "/super_admin/automato_agents/teams/#{team.id}"
 

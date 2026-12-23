@@ -464,6 +464,41 @@ RSpec.describe AutomatoAgents::Playground::Turn do
         expect(statuses).to eq(%w[set already_present set set])
       end
     end
+
+    context 'with the contact update on' do
+      let(:version) do
+        create(:automato_agents_agent_version, team: team, tools: { 'update_contact' => { 'enabled' => true, 'fields' => ['email'] } })
+      end
+
+      def email_call(email)
+        body = response_body.deep_merge(
+          choices: [{
+            index: 0, finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant', content: nil,
+              tool_calls: [{ id: "call_#{SecureRandom.hex(4)}", type: 'function',
+                             function: { name: 'atualizar_contato', arguments: { campo: 'email', valor: email }.to_json } }]
+            }
+          }]
+        )
+        { status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      end
+
+      # seen in production (playground #12, run #60): the customer did not know the e-mail, and the
+      # model saved one it made up
+      it 'saves only an e-mail the customer wrote in the session' do
+        answer = { status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' } }
+        stub_request(:post, completions_url).to_return(email_call('nao_informado@exemplo.com'), answer, email_call('ana@exemplo.com'), answer)
+        customer_writes('Meu e-mail antigo é ana@exemplo.com')
+        customer_writes('O novo eu não sei')
+        run_turn
+        customer_writes('Pode usar o antigo')
+        run_turn
+
+        statuses = AutomatoAgents::Run.order(:id).map { |run| run.steps.find_by!(kind: 'tool_call').output['status'] }
+        expect(statuses).to eq(%w[not_in_conversation updated])
+      end
+    end
   end
 
   describe 'form procedure' do
@@ -496,8 +531,7 @@ RSpec.describe AutomatoAgents::Playground::Turn do
 
     it 'keeps the progress in the session from turn to turn, touching nothing in the CRM' do
       email = { 'status' => 'valid', 'value' => 'ana@exemplo.com' }
-      # the reply asked the next field, as in a conversation
-      expect(session.reload.procedure_state).to include('status' => 'active', 'fields' => { 'email' => email, 'motivo' => { 'asked' => true } })
+      expect(session.reload.procedure_state).to include('status' => 'active', 'fields' => { 'email' => email })
 
       customer_writes('Quero cancelar, comprei o curso errado e quero o reembolso.')
       expect { run_turn }.not_to(change { [ActsAsTaggableOn::Tagging.count, Message.count, Contact.count, Conversation.count] })

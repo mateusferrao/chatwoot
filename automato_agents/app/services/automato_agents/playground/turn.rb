@@ -84,7 +84,8 @@ class AutomatoAgents::Playground::Turn
     # resolved before any request, so a missing key raises here
     llm_context = AutomatoAgents::Llm::OpenRouterProvider.new(account: @account).context
     history = AutomatoAgents::Playground::History.new(@session, answering: messages, limit: @setting.history_messages_limit - messages.size)
-    agent = builder.build(use_cheaper_model: false, first_reply: first_reply?, summary: nil, knowledge: knowledge(input, history), tools: tools)
+    agent_tools = tools(customer_text(input, history))
+    agent = builder.build(use_cheaper_model: false, first_reply: first_reply?, summary: nil, knowledge: knowledge(input, history), tools: agent_tools)
     execution = AutomatoAgents::Agents::Execution.new(run: @run, llm_context: llm_context, procedure: procedure)
     output = execution.output(agent, input.text, history.entries)
     procedure&.completing? ? complete_procedure : deliver(AutomatoAgents::HandoffDecision.new(output, builder.handoff_rules))
@@ -95,8 +96,14 @@ class AutomatoAgents::Playground::Turn
                                      .chunks_for(input.words, material: input.material, previous_text: history.last_customer_words)
   end
 
-  def tools
-    AutomatoAgents::Tools::Registry.for(@session.agent_version, run: @run, conversation: nil, simulated: true, procedure: procedure)
+  def tools(customer_text)
+    AutomatoAgents::Tools::Registry.for(@session.agent_version, run: @run, simulated: true, customer_text: customer_text, procedure: procedure)
+  end
+
+  # What the customer wrote in the session that the turn sees, with the test contact name.
+  def customer_text(input, history)
+    customer_entries = history.entries.select { |entry| entry[:role] == :user }.pluck(:content)
+    AutomatoAgents::Tools::CustomerText.new([*customer_entries, input.text], profile_name: CONTACT_NAME)
   end
 
   # The open procedure of the session version, nil without one or once completed in the session.
@@ -128,7 +135,6 @@ class AutomatoAgents::Playground::Turn
 
     decision.messages.each { |text| reply(text) }
     @session.update!(unknown_answers_count: @session.unknown_answers_count + 1) if decision.unknown_answer?
-    procedure&.next_field_asked!
   end
 
   # The message the customer would get, the step of the real handoff (without applying the

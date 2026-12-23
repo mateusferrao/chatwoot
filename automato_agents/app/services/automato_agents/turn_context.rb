@@ -25,7 +25,8 @@ class AutomatoAgents::TurnContext
                                                  .chunks_for(input.words, material: input.material, previous_text: history.last_customer_words)
     summary = AutomatoAgents::Conversations::Summarizer.new(run: @run, llm_context: @llm_context, model: @setting.cheaper_model)
                                                        .summarize(conversation_state, history)
-    builder.build(use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary, knowledge: knowledge, tools: tools)
+    agent_tools = tools(customer_text(input, summary))
+    builder.build(use_cheaper_model: use_cheaper_model, first_reply: first_reply?, summary: summary, knowledge: knowledge, tools: agent_tools)
   end
 
   # Delivers the agent answer, by the handoff rules it chose from (Agents::Builder#handoff_rules).
@@ -52,8 +53,15 @@ class AutomatoAgents::TurnContext
     @builder ||= AutomatoAgents::Agents::Builder.for(run: @run, setting: @setting)
   end
 
-  def tools
-    AutomatoAgents::Tools::Registry.for(builder.version, run: @run, conversation: @run.conversation, simulated: false, procedure: procedure)
+  def tools(customer_text)
+    AutomatoAgents::Tools::Registry.for(builder.version, run: @run, simulated: false, customer_text: customer_text, procedure: procedure)
+  end
+
+  # What the customer wrote that the turn sees: the history, the messages it answers and the
+  # summary of the older ones, with the contact name.
+  def customer_text(input, summary)
+    customer_entries = history.entries.select { |entry| entry[:role] == :user }.pluck(:content)
+    AutomatoAgents::Tools::CustomerText.new([summary, *customer_entries, input.text], profile_name: @run.conversation.contact&.name)
   end
 
   def history

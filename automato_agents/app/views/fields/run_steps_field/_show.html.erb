@@ -24,6 +24,9 @@
             <% if step.kind == "tool_call" %>
               <div class="text-xs"><%= field.tool_call_summary(step) %></div>
             <% end %>
+            <% if step.kind == "guardrail" && step.name.start_with?("handoff_claim") %>
+              <div class="text-xs"><%= t("automato_agents.super_admin.runs.guardrails.#{step.name}") %></div>
+            <% end %>
             <% if step.kind == "tool_rounds_limit" && step.output["reason"] %>
               <div class="text-xs"><%= t("automato_agents.super_admin.runs.tool_rounds_limit_reasons.#{step.output["reason"]}") %></div>
             <% end %>

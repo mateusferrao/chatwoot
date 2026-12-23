@@ -28,8 +28,15 @@ class AutomatoAgents::Llm::ContextRunner < Agents::Runner
   # Returns the RubyLLM::Message of the response.
   def final_answer
     answer_skipped_tool_calls
-    @chat.add_message(role: :user, content: FINAL_ANSWER_REMINDER)
-    @chat.with_tool_options(choice: :none)
+    follow_up(FINAL_ANSWER_REMINDER)
+  end
+
+  # One more request on the chat of the last run, after a user message, where no tool may be
+  # called (Agents::Execution: the final answer, or the correction of an answer). Returns the
+  # RubyLLM::Message of the response.
+  def follow_up(message)
+    @chat.add_message(role: :user, content: message)
+    @chat.with_tool_options(choice: :none) if @chat.tools.any?
     @chat.generate
   end
 

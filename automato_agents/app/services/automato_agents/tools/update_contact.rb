@@ -6,7 +6,10 @@
 # itself with the e-mail of another (ContactIdentifyAction). The tool never does: an e-mail of
 # another contact writes nothing, and the model is only told that the e-mail belongs to another
 # contact, with nothing of that contact. A field out of the list, a value out of its format or one
-# the Contact validations refuse writes nothing either, and the model is told why.
+# the Contact validations refuse writes nothing either, and the model is told why. A value the
+# customer did not write in the conversation (Tools::CustomerText: an e-mail made up, a name not
+# said nor in the profile) writes nothing (status not_in_conversation), so the model cannot fill the
+# contact with a value of its own.
 class AutomatoAgents::Tools::UpdateContact < AutomatoAgents::Tools::Base
   NAME = 'atualizar_contato'.freeze
   FIELD = 'campo'.freeze
@@ -15,7 +18,19 @@ class AutomatoAgents::Tools::UpdateContact < AutomatoAgents::Tools::Base
   # The name the model gives each field (AgentTools::CONTACT_FIELDS).
   FIELD_NAMES = { 'email' => 'email', 'name' => 'nome' }.freeze
   DESCRIPTION = 'Atualiza o e-mail ou o nome do cadastro do cliente.'.freeze
-  INSTRUCTION = "- #{NAME}: quando o cliente informar um dado do cadastro que esta ferramenta atualiza, grave-o.".freeze
+  INSTRUCTION = "- #{NAME}: quando o cliente escrever um dado do cadastro que esta ferramenta atualiza, grave-o como ele escreveu; " \
+                'nunca grave um valor que ele não escreveu.'.freeze
+
+  # customer_text: the Tools::CustomerText of the turn (none for a procedure action, whose value the
+  # procedure already took from the customer).
+  def self.build(**)
+    new(**)
+  end
+
+  def initialize(customer_text: nil, **)
+    super(**)
+    @customer_text = customer_text
+  end
 
   def self.trace_value(input)
     input.to_h[FIELD].to_s
@@ -50,7 +65,7 @@ class AutomatoAgents::Tools::UpdateContact < AutomatoAgents::Tools::Base
       'type' => 'object',
       'properties' => {
         FIELD => { 'type' => 'string', 'description' => "Um destes campos, escrito exatamente assim: #{field_names.join(', ')}." },
-        VALUE => { 'type' => 'string', 'description' => "O valor: #{value_hints.join('; ')}." }
+        VALUE => { 'type' => 'string', 'description' => "O valor, como o cliente escreveu: #{value_hints.join('; ')}." }
       },
       'required' => [FIELD, VALUE],
       'additionalProperties' => false
@@ -65,6 +80,7 @@ class AutomatoAgents::Tools::UpdateContact < AutomatoAgents::Tools::Base
 
     value = normalized(field, arguments[VALUE.to_sym])
     return invalid_value(field) if value.nil?
+    return not_in_conversation(field) unless @by_procedure || @customer_text.includes?(field, value)
     return simulate(field, value) if @simulated
 
     write(field, value)
@@ -111,6 +127,15 @@ class AutomatoAgents::Tools::UpdateContact < AutomatoAgents::Tools::Base
   # Contact stores the e-mail in lowercase (Contact#prepare_email_attribute).
   def other_contact_with_email?(contact, email)
     @run.account.contacts.where(email: email).where.not(id: contact.id).exists?
+  end
+
+  def not_in_conversation(field)
+    Result.new(
+      status: 'not_in_conversation',
+      message: "O cliente não escreveu esse valor de #{FIELD_NAMES.fetch(field)} na conversa: nada foi gravado. Não invente; " \
+               'grave só o que o cliente escreveu e, se ainda não tem o dado, pergunte ao cliente.',
+      details: { field: field }
+    )
   end
 
   def email_taken

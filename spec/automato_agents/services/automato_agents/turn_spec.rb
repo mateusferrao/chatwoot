@@ -1298,14 +1298,16 @@ RSpec.describe AutomatoAgents::Turn do
           'schema' => {
             'type' => 'object',
             'properties' => {
-              'resposta' => { 'type' => 'string', 'description' => 'A mensagem para o cliente.' },
-              'passagem' => { 'type' => 'string', 'enum' => %w[pedido_humano nao_sei nenhuma] }
+              'passagem' => { 'type' => 'string', 'enum' => %w[pedido_humano nao_sei nenhuma] },
+              'resposta' => { 'type' => 'string', 'description' => 'A mensagem para o cliente.' }
             },
-            'required' => %w[resposta passagem],
+            'required' => %w[passagem resposta],
             'additionalProperties' => false
           }
         }
       )
+      # the handoff comes first on the wire, so the model decides it before it writes the message
+      expect(body.dig('response_format', 'json_schema', 'schema', 'properties').keys).to eq(%w[passagem resposta])
       expect(body['provider']).to eq('require_parameters' => true)
       expect(AutomatoAgents::Run.sole).to have_attributes(status: 'succeeded', cost_usd: BigDecimal('0.00012345'))
       expect(AutomatoAgents::UsageEntry.sole).to have_attributes(input_tokens: 40, output_tokens: 12, cost_usd: BigDecimal('0.00012345'))
@@ -1411,6 +1413,84 @@ RSpec.describe AutomatoAgents::Turn do
       expect_handed_off_with('Um especialista já te responde.')
       expect(conversation.reload.team).to eq(chatwoot_team)
       expect(handoff_step).to have_attributes(name: 'sensitive_topics')
+    end
+
+    describe 'an answer that says it passed the conversation on, with no handoff' do
+      # seen in production (playground #12, run #61)
+      let(:claim) { 'Já registrei seu caso e passei para a nossa equipe, que vai continuar por aqui.' }
+
+      def answer(text, handoff)
+        body = response_body.deep_merge(
+          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: { resposta: text, passagem: handoff }.to_json } }]
+        )
+        { status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' } }
+      end
+
+      before do
+        save_rules('human_request' => a_rule)
+      end
+
+      it 'asks the model once more to agree the answer and the handoff, and follows the corrected answer' do
+        stub_request(:post, completions_url).to_return(answer(claim, 'nenhuma'), answer('Claro!', 'pedido_humano'))
+
+        deliver('Não consigo acessar, quero falar com alguém')
+        run_scheduled_turns
+
+        first, second = a_list_of_requests
+        expect(chat_messages_sent(second)).to eq(
+          chat_messages_sent(first) + [['assistant', { resposta: claim, passagem: 'nenhuma' }.to_json],
+                                       ['user', AutomatoAgents::Agents::HandoffClaim::CORRECTION]]
+        )
+        expect(JSON.parse(second.body)).to include('response_format' => include('type' => 'json_schema'))
+        run = AutomatoAgents::Run.last
+        expect(run.steps.map(&:kind)).to eq(%w[llm_call guardrail llm_call message_sent handoff])
+        expect(run.steps.find_by!(kind: 'guardrail')).to have_attributes(name: 'handoff_claim', output: { 'resposta' => claim })
+        expect(bot_replies.map(&:content)).to eq([human_message])
+        expect(handoff_step.name).to eq('human_request')
+        expect(conversation.reload).to have_attributes(status: 'open', assignee_agent_bot_id: nil)
+      end
+
+      it 'keeps the second answer when it still disagrees, with a warning step' do
+        rewritten = 'Encaminhei sua solicitação para a equipe.'
+        stub_request(:post, completions_url).to_return(answer(claim, 'nenhuma'), answer(rewritten, 'nenhuma'))
+
+        deliver('Não consigo acessar')
+        run_scheduled_turns
+
+        expect(a_list_of_requests.size).to eq(2)
+        run = AutomatoAgents::Run.last
+        expect(run).to have_attributes(status: 'succeeded', error_class: nil)
+        expect(run.steps.map(&:kind)).to eq(%w[llm_call guardrail llm_call guardrail message_sent])
+        expect(run.steps.where(kind: 'guardrail').order(:position).pluck(:name)).to eq(%w[handoff_claim handoff_claim_kept])
+        expect(bot_replies.map(&:content)).to eq([rewritten])
+        expect(conversation.reload).to have_attributes(status: 'pending', assignee_agent_bot_id: agent_bot.id)
+      end
+
+      it 'keeps the answer, with a warning step, past the final answer deadline' do
+        stub_request(:post, completions_url).to_return do
+          travel((AutomatoAgents::Agents::Execution::FINAL_ANSWER_DEADLINE + 1).seconds)
+          answer(claim, 'nenhuma')
+        end
+
+        deliver('Não consigo acessar')
+        run_scheduled_turns
+
+        expect(a_list_of_requests.size).to eq(1)
+        run = AutomatoAgents::Run.last
+        expect(run.steps.map(&:kind)).to eq(%w[llm_call guardrail message_sent])
+        expect(run.steps.find_by!(kind: 'guardrail').name).to eq('handoff_claim_no_time')
+        expect(bot_replies.map(&:content)).to eq([claim])
+      end
+
+      it 'makes no other request for an answer that only talks about the team' do
+        stub_request(:post, completions_url).to_return(answer('A equipe atende de segunda a sexta, das 9h às 18h.', 'nenhuma'))
+
+        deliver('Que horas vocês atendem?')
+        run_scheduled_turns
+
+        expect(a_list_of_requests.size).to eq(1)
+        expect(AutomatoAgents::Run.last.steps.map(&:kind)).to eq(%w[llm_call message_sent])
+      end
     end
 
     describe 'unknown answers' do

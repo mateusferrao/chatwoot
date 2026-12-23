@@ -484,9 +484,8 @@ pt_BR:
           not_informed: 'não informado'
           unknown_field: 'campo inexistente, nada registrado'
           already_recorded: 'já registrado'
-          not_asked: 'campo ainda não perguntado, nada registrado'
-          declined: 'cliente não informou (%{attempts}/%{max_attempts})'
           unknown_tool: 'ferramenta inexistente, nada feito'
+          not_in_conversation: 'valor que o cliente não escreveu, nada feito'
       active_version:
         none: 'Agente padrão (nenhuma versão salva)'
         version: 'Versão %{number}: %{name}'
@@ -503,6 +502,10 @@ pt_BR:
         stuck: 'Interrompida: ainda processando depois de %{minutes} minutos (o serviço provavelmente reiniciou). Clique em Reprocessar para tentar de novo.'
         file_hint: 'PDF (lido com OCR), DOCX, XLSX, TXT ou CSV, até o limite da conta. FAQ não precisa de arquivo.'
       runs:
+        guardrails:
+          handoff_claim: 'A resposta dizia que a conversa foi passada para a equipe, com passagem "nenhuma": o modelo foi chamado de novo para corrigir'
+          handoff_claim_kept: 'A resposta corrigida ainda diz que a conversa foi passada, com passagem "nenhuma": mantida assim (aviso)'
+          handoff_claim_no_time: 'A resposta diz que a conversa foi passada, com passagem "nenhuma", e não havia tempo para corrigir: mantida assim (aviso)'
         tool_rounds_limit_reasons:
           max_tool_rounds: 'Motivo: as rodadas de ferramenta acabaram'
           deadline: 'Motivo: o prazo das rodadas de ferramenta passou'

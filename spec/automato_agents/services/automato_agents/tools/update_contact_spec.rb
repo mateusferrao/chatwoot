@@ -8,7 +8,9 @@ RSpec.describe AutomatoAgents::Tools::UpdateContact do
   let(:run) { AutomatoAgents::Run.create!(account: account, team: team, conversation: conversation, status: 'running', started_at: Time.current) }
   let(:fields) { %w[email name] }
   let(:config) { AutomatoAgents::AgentTools.new('update_contact' => { 'enabled' => true, 'fields' => fields }) }
-  let(:tool) { described_class.new(run: run, conversation: conversation, simulated: false, config: config) }
+  # what the customer wrote in the conversation
+  let(:customer_text) { AutomatoAgents::Tools::CustomerText.new(['meu e-mail é ana@exemplo.com', 'sou a Ana Souza'], profile_name: contact.name) }
+  let(:tool) { described_class.new(run: run, conversation: conversation, simulated: false, config: config, customer_text: customer_text) }
 
   before do
     # the team answers the conversation (Run#still_served?, checked before each action)
@@ -31,7 +33,8 @@ RSpec.describe AutomatoAgents::Tools::UpdateContact do
         'campo' => { 'type' => 'string', 'description' => 'Um destes campos, escrito exatamente assim: email, nome.' },
         'valor' => {
           'type' => 'string',
-          'description' => 'O valor: para email, um endereço de e-mail (ex.: nome@exemplo.com); para nome, um nome de até 100 caracteres.'
+          'description' => 'O valor, como o cliente escreveu: para email, um endereço de e-mail (ex.: nome@exemplo.com); ' \
+                           'para nome, um nome de até 100 caracteres.'
         }
       },
       'required' => %w[campo valor],
@@ -108,6 +111,29 @@ RSpec.describe AutomatoAgents::Tools::UpdateContact do
     expect(run.steps.map { |step| step.output['status'] }).to all(eq('invalid_value'))
   end
 
+  # seen in production (playground #12, run #60): the customer did not know the e-mail, and the
+  # model wrote one it made up
+  it 'writes nothing the customer did not write, without counting it as an invalid value' do
+    expect(call_tool(campo: 'email', valor: 'não soube informar'))
+      .to eq('Valor inválido para email: nada foi gravado. Formato esperado: um endereço de e-mail (ex.: nome@exemplo.com).')
+    expect(call_tool(campo: 'email', valor: 'nao_informado@exemplo.com'))
+      .to eq('O cliente não escreveu esse valor de email na conversa: nada foi gravado. Não invente; grave só o que o cliente ' \
+             'escreveu e, se ainda não tem o dado, pergunte ao cliente.')
+    call_tool(campo: 'nome', valor: 'Ana Pereira')
+
+    expect(contact.reload).to have_attributes(email: nil, name: 'Ana Perfil')
+    expect(run.steps.order(:id).map(&:output)).to eq(
+      [{ 'status' => 'invalid_value', 'field' => 'email' }, { 'status' => 'not_in_conversation', 'field' => 'email' },
+       { 'status' => 'not_in_conversation', 'field' => 'name' }]
+    )
+  end
+
+  it 'takes a name with the words the customer wrote or the ones of the profile name' do
+    expect(call_tool(campo: 'nome', valor: 'Ana Perfil Souza')).to eq('Nome atualizado.')
+
+    expect(contact.reload.name).to eq('Ana Perfil Souza')
+  end
+
   it 'writes nothing when the Contact validations refuse the value, telling the model' do
     contact.update_column(:phone_number, '123') # rubocop:disable Rails/SkipsModelValidations
 
@@ -135,7 +161,7 @@ RSpec.describe AutomatoAgents::Tools::UpdateContact do
     let(:run) do
       AutomatoAgents::Run.create!(account: account, team: team, playground_session: session, status: 'running', started_at: Time.current)
     end
-    let(:tool) { described_class.new(run: run, conversation: nil, simulated: true, config: config) }
+    let(:tool) { described_class.new(run: run, conversation: nil, simulated: true, config: config, customer_text: customer_text) }
 
     it 'checks the field and the value and records the call as simulated, saving nothing' do
       expect(call_tool(campo: 'email', valor: 'ana@exemplo.com')).to eq('E-mail atualizado.')

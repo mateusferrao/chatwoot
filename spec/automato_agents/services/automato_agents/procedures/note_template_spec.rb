@@ -53,7 +53,7 @@ RSpec.describe AutomatoAgents::Procedures::NoteTemplate do
     let(:on_complete) { { 'not_informed_text' => 'não informado' } }
 
     it 'uses it' do
-      progress.record('email', 'nao_informado')
+      progress.record('email', 'não sei')
 
       expect(render).to include('E-mail: não informado', 'Motivo: não informado (não informado)')
     end

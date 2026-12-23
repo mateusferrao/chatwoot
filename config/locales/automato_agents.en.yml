@@ -484,9 +484,8 @@ en:
           not_informed: 'not informed'
           unknown_field: 'no such field, nothing recorded'
           already_recorded: 'already recorded'
-          not_asked: 'field not asked yet, nothing recorded'
-          declined: 'customer did not give it (%{attempts}/%{max_attempts})'
           unknown_tool: 'no such tool, nothing done'
+          not_in_conversation: 'a value the customer did not write, nothing done'
       active_version:
         none: 'Default agent (no saved version)'
         version: 'Version %{number}: %{name}'
@@ -503,6 +502,10 @@ en:
         stuck: 'Interrupted: still processing after %{minutes} minutes (the worker probably restarted). Click Reprocess to try again.'
         file_hint: 'PDF (read with OCR), DOCX, XLSX, TXT or CSV, up to the account limit. A FAQ needs no file.'
       runs:
+        guardrails:
+          handoff_claim: 'The answer said the conversation went to the team, with handoff "nenhuma": the model was asked to correct it'
+          handoff_claim_kept: 'The corrected answer still says the conversation went to the team, with handoff "nenhuma": kept as it is (warning)'
+          handoff_claim_no_time: 'The answer says the conversation went to the team, with handoff "nenhuma", and there was no time to correct it: kept as it is (warning)'
         tool_rounds_limit_reasons:
           max_tool_rounds: 'Reason: the tool rounds ran out'
           deadline: 'Reason: the tool rounds deadline passed'
