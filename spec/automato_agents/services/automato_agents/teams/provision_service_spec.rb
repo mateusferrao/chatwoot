@@ -9,6 +9,10 @@ RSpec.describe AutomatoAgents::Teams::ProvisionService do
     create(:automato_agents_team_inbox, team: team, inbox: inbox)
   end
 
+  # Jobs performed by an example include mailers, which set Current.account (ApplicationMailer)
+  # and would leave it to the next spec file of the process.
+  after { Current.reset }
+
   def enable_module
     create(:automato_agents_account_setting, account: account, enabled: true)
     team.update!(enabled: true)
