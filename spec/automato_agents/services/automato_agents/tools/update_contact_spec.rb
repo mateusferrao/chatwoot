@@ -10,6 +10,11 @@ RSpec.describe AutomatoAgents::Tools::UpdateContact do
   let(:config) { AutomatoAgents::AgentTools.new('update_contact' => { 'enabled' => true, 'fields' => fields }) }
   let(:tool) { described_class.new(run: run, conversation: conversation, simulated: false, config: config) }
 
+  before do
+    # the team answers the conversation (Run#still_served?, checked before each action)
+    allow(run).to receive(:still_served?).and_return(true)
+  end
+
   def call_tool(arguments)
     tool.execute(nil, **arguments)
   end

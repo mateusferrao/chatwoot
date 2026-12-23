@@ -401,6 +401,7 @@ en:
           unchanged: 'unchanged'
           email_taken: 'email of another contact, nothing saved'
           set: 'set'
+          not_served: 'a person took over, nothing applied'
       active_version:
         none: 'Default agent (no saved version)'
         version: 'Version %{number}: %{name}'

@@ -2,6 +2,13 @@
 # author of the agent answers). Only the team sees it: Chatwoot never sends a private message to
 # the channel (Base::SendOnChannelService). A blank note or one over MAX_CHARS writes nothing, and
 # the model is told why, so it can try again within the tool rounds of the turn.
+#
+# The model writes the note from what the customer says, so the text cannot mention anyone:
+# Chatwoot notifies the users and teams a private note mentions ("(mention://user/<id>/<name>)",
+# Messages::MentionService) and adds them as participants, and renders Liquid in outgoing messages
+# (Liquidable), which could bring in a mention typed by the customer in the contact name. As
+# Conversations::UnverifiedContactNoteService does for visitor values, the braces are dropped and
+# the mention scheme is broken.
 class AutomatoAgents::Tools::PrivateNote < AutomatoAgents::Tools::Base
   NAME = 'escrever_nota_interna'.freeze
   ARGUMENT = 'nota'.freeze
@@ -13,6 +20,10 @@ class AutomatoAgents::Tools::PrivateNote < AutomatoAgents::Tools::Base
   # The note is long: the trace shows the tool and its status only.
   def self.trace_value(_input)
     nil
+  end
+
+  def self.done_summary(_output)
+    'nota interna escrita'
   end
 
   def description
@@ -33,12 +44,16 @@ class AutomatoAgents::Tools::PrivateNote < AutomatoAgents::Tools::Base
   private
 
   def call_tool(arguments)
-    text = arguments[ARGUMENT.to_sym].to_s.strip
+    text = safe_text(arguments[ARGUMENT.to_sym].to_s).strip
     return Result.new(status: 'blank', message: 'Nota vazia: nada foi escrito.') if text.empty?
     return too_long(text) if text.length > MAX_CHARS
 
     write(text) unless @simulated
     Result.new(status: 'written', message: 'Nota interna escrita.', details: { chars: text.length })
+  end
+
+  def safe_text(text)
+    text.delete('{}').gsub(%r{mention://}i, 'mention: //')
   end
 
   def write(text)

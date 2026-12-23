@@ -401,6 +401,7 @@ pt_BR:
           unchanged: 'sem mudança'
           email_taken: 'e-mail de outro contato, nada gravado'
           set: 'definida'
+          not_served: 'uma pessoa assumiu, nada aplicado'
       active_version:
         none: 'Agente padrão (nenhuma versão salva)'
         version: 'Versão %{number}: %{name}'

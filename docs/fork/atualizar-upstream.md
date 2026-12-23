@@ -28,7 +28,7 @@ O script:
    - arquivos com ajuste **temporário** (`ops/upstream-sync/theirs-paths.txt`, ex.: `Gemfile.lock` com correções de segurança antecipadas) ficam com a versão do upstream. Depois rode `bundle exec bundle-audit check`; se o upstream já incorporou a correção, remova o item da lista.
 3. **Regenera o `db/schema.rb`** quando o upstream mexeu em `db/schema.rb` ou `db/migrate` (ou quando o `db/schema.rb` conflitou, o que acontece em quase toda versão nova). Ver [`db/schema.rb` e as tabelas do fork](#dbschemarb-e-as-tabelas-do-fork).
 4. Atualiza `ops/UPSTREAM_VERSION` e cria o commit.
-5. Imprime um **checklist**: `db/schema.rb` regenerado (revise o diff), arquivos compartilhados que o upstream alterou (o merge foi automático: confira que as linhas do fork continuam lá), migrations novas, mudanças no `.env.example`, workflows novos ou alterados, versões de Ruby/Node.
+5. Imprime um **checklist**: `db/schema.rb` regenerado (revise o diff), arquivos compartilhados que o upstream alterou (o merge foi automático: confira que as linhas do fork continuam lá), arquivos do upstream que o fork copiou e que mudaram (`ops/upstream-sync/copied-paths.txt`, ver [Arquivos copiados pelo fork](#arquivos-copiados-pelo-fork)), migrations novas, mudanças no `.env.example`, workflows novos ou alterados, versões de Ruby/Node.
 
 Saídas do script:
 - **0:** merge commitado na branch `sync/upstream-<tag>`.
@@ -46,6 +46,14 @@ Por isso eles ficam em [`ops/upstream-sync/shared-paths.txt`](../../ops/upstream
 **Regra:** alterou algumas linhas de um arquivo do upstream? Registre em `shared-paths.txt`. Use `ours-paths.txt` só se o fork reescreveu o arquivo inteiro. Um arquivo não pode estar nas duas listas: se estiver, vale `shared-paths.txt` e o script avisa.
 
 Teste (leve, sem rede, roda em diretório temporário): `bash ops/scripts/tests/sync-upstream-source.test.sh`.
+
+## Arquivos copiados pelo fork
+
+Quando não há como estender um arquivo do upstream sem alterá-lo, o fork às vezes **copia** o arquivo para um caminho próprio e muda a cópia (ex.: os templates `index`/`new` do Super Admin, copiados para `automato_agents/app/views/super_admin/automato_agents/application/` para as telas de agentes mostrarem nomes em i18n). A cópia nunca conflita no merge, mas fica para trás em silêncio quando o upstream muda o original.
+
+Por isso os originais ficam em [`ops/upstream-sync/copied-paths.txt`](../../ops/upstream-sync/copied-paths.txt), com um comentário dizendo onde está a cópia, e o checklist do sync lista os que mudaram na versão nova. Para cada um, compare `git diff <versão-atual> <tag> -- <original>` com a cópia e traga o que fizer sentido.
+
+**Regra:** copiou um arquivo do upstream para mudar a cópia? Registre o original em `copied-paths.txt`.
 
 ## `db/schema.rb` e as tabelas do fork
 
@@ -76,6 +84,7 @@ POSTGRES_PASSWORD=... bash ops/scripts/tests/sync-upstream-schema.test.sh
 
 - [ ] **Release notes** lidas, especialmente "Breaking changes" e "Upgrade notes".
 - [ ] **`db/schema.rb`:** regenerado pelo script e diff contra a tag revisado (só versão e `automato_agents_*`). Se usou `--skip-schema`, rode `ops/scripts/regenerate-fork-schema.sh <tag>` antes do PR.
+- [ ] **Arquivos copiados** (`copied-paths.txt`): cada original listado no checklist teve a cópia revisada.
 - [ ] **Migrations novas:** alguma é pesada (índice em tabela grande, backfill)? Se sim, planeje uma janela.
 - [ ] **`.env.example`:** variáveis novas que precisam ir para `ops/env/production.env.example` e para o Easypanel.
 - [ ] **Workflows novos** do upstream: se forem da operação da Chatwoot Inc., remova e adicione em `removed-paths.txt`.

@@ -21,6 +21,10 @@ class AutomatoAgents::Tools::UpdateContact < AutomatoAgents::Tools::Base
     input.to_h[FIELD].to_s
   end
 
+  def self.done_summary(output)
+    "#{output['field'] == 'email' ? 'e-mail' : 'nome'} do contato atualizado"
+  end
+
   def description
     DESCRIPTION
   end

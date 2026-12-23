@@ -16,6 +16,8 @@ RSpec.describe AutomatoAgents::Tools::SetAttribute do
   let(:tool) { described_class.new(run: run, conversation: conversation, simulated: false, config: config) }
 
   before do
+    # the team answers the conversation (Run#still_served?, checked before each action)
+    allow(run).to receive(:still_served?).and_return(true)
     define_attribute('motivo', 'Motivo do contato', :list, :conversation_attribute, attribute_values: %w[Cancelamento Reembolso])
     define_attribute('quantidade', 'Quantidade', :number, :conversation_attribute)
     define_attribute('cliente_antigo', 'Já é cliente', :checkbox, :conversation_attribute)
@@ -97,7 +99,7 @@ RSpec.describe AutomatoAgents::Tools::SetAttribute do
       'list (any case)' => ['motivo', %w[CANCELAMENTO Cancelamento]],
       'checkbox' => ['cliente_antigo', ['true', true]],
       'checkbox (false)' => ['cliente_antigo', ['False', false]],
-      'date' => ['data_compra', ['2026-12-20', '2026-12-20T00:00:00.000Z']],
+      'date' => ['data_compra', ['2026-12-20', '2026-12-20T12:00:00.000Z']],
       'link' => ['pagina', ['https://exemplo.com/pedido?id=1', 'https://exemplo.com/pedido?id=1']]
     }.each do |type, (key, (given, stored))|
       it "stores a valid #{type} value as the Chatwoot dashboard does" do
@@ -135,6 +137,72 @@ RSpec.describe AutomatoAgents::Tools::SetAttribute do
         expect(run.steps.map(&:output)).to all(eq('status' => 'invalid_value', 'attribute' => key))
       end
     end
+  end
+
+  it 'stores a date the dashboard shows on the same day in Brazil, and the filters read as that day' do
+    call_tool(atributo: 'data_compra', valor: '2026-12-22')
+
+    stored = conversation.reload.custom_attributes['data_compra']
+    expect(Time.zone.parse(stored).in_time_zone('America/Sao_Paulo').to_date).to eq(Date.new(2026, 12, 22))
+    expect(Time.zone.parse(stored).in_time_zone('Asia/Tokyo').to_date).to eq(Date.new(2026, 12, 22))
+    # the filters read (custom_attributes ->> key)::date
+    stored_value = Arel::Nodes::InfixOperation.new('->>', Conversation.arel_table[:custom_attributes], Arel::Nodes.build_quoted('data_compra'))
+    expect(Conversation.where(id: conversation.id).pick(Arel::Nodes::NamedFunction.new('CAST', [stored_value.as('date')])))
+      .to eq(Date.new(2026, 12, 22))
+  end
+
+  describe 'the regex_pattern of a text attribute' do
+    before do
+      CustomAttributeDefinition.find_by!(attribute_key: 'email_compra').update!(regex_pattern: '/^[^@\\s]+@[^@\\s]+$/i', regex_cue: 'um e-mail')
+    end
+
+    it 'saves only a value that matches it, telling the model its cue' do
+      hint = 'texto de até 500 caracteres, em uma linha, no formato: um e-mail'
+
+      expect(tool.parameters_schema.dig('properties', 'valor', 'description')).to include("email_compra (E-mail da compra, do contato): #{hint}")
+      expect(call_tool(atributo: 'email_compra', valor: 'ana sem arroba')).to eq(
+        "Valor inválido para \"email_compra\": nada foi gravado. Formato esperado: #{hint}."
+      )
+      expect(call_tool(atributo: 'email_compra', valor: "x\nana@exemplo.com")).to start_with('Valor inválido')
+      expect(call_tool(atributo: 'email_compra', valor: 'ANA@exemplo.com')).to eq('Atributo "email_compra" gravado.')
+
+      expect(contact.reload.custom_attributes['email_compra']).to eq('ANA@exemplo.com')
+    end
+
+    it 'refuses a value whose check runs past the regex timeout' do
+      # a backreference keeps Ruby from making this catastrophic pattern linear
+      CustomAttributeDefinition.find_by!(attribute_key: 'email_compra').update!(regex_pattern: '/^(a+)+\\1$/')
+
+      started_at = Time.current
+      expect(call_tool(atributo: 'email_compra', valor: "#{'a' * 40}!")).to start_with('Valor inválido')
+      expect(Time.current - started_at).to be < 2
+    end
+
+    it 'shows the pattern itself without a cue' do
+      CustomAttributeDefinition.find_by!(attribute_key: 'email_compra').update!(regex_pattern: '/^\\d{11}$/', regex_cue: nil)
+
+      expect(tool.parameters_schema.dig('properties', 'valor', 'description'))
+        .to include('texto de até 500 caracteres, em uma linha, no formato: a expressão regular /^\\d{11}$/')
+    end
+
+    it 'is left out when it does not compile or is not stored between slashes' do
+      ['/[a-/', '^\\d+$'].each do |pattern|
+        CustomAttributeDefinition.find_by!(attribute_key: 'email_compra').update!(regex_pattern: pattern)
+        fresh_tool = described_class.new(run: run, conversation: conversation, simulated: false, config: config)
+
+        expect(fresh_tool.execute(nil, atributo: 'email_compra', valor: 'qualquer texto')).to eq('Atributo "email_compra" gravado.')
+      end
+    end
+  end
+
+  it 'shows the list values to the model cleaned like the other texts of the account, matching them either way' do
+    CustomAttributeDefinition.find_by!(attribute_key: 'motivo').update!(attribute_values: ["Troca\n<de produto>", 'Reembolso'])
+
+    expect(tool.parameters_schema.dig('properties', 'valor', 'description'))
+      .to include('um destes valores, escrito exatamente assim: Troca ‹de produto›, Reembolso')
+    expect(call_tool(atributo: 'motivo', valor: 'troca ‹de produto›')).to eq('Atributo "motivo" gravado.')
+
+    expect(conversation.reload.custom_attributes['motivo']).to eq("Troca\n<de produto>")
   end
 
   it 'writes nothing for a key out of the list, telling the model the valid ones' do

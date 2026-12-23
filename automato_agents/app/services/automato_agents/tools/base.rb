@@ -7,11 +7,15 @@
 # Each call is recorded as a tool_call step of the run: the arguments, the result (with
 # simulated: true in the playground) and the duration. An unexpected error is recorded in the step
 # and raised, so the turn takes its failure path. Past the tool rounds deadline, the tool is not
-# called at all (Agents::RoundGuard).
+# called at all (Agents::RoundGuard). In a conversation, each call first checks that the team
+# still answers it (Run#still_served?): once a person took over in the middle of the turn, nothing
+# is applied and the model is told so.
 class AutomatoAgents::Tools::Base < Agents::Tool
   # status: what the call did, for the trace; message: what the model reads; details: more of the
   # trace (e.g. the label applied).
   Result = Struct.new(:status, :message, :details, keyword_init: true)
+
+  attr_reader :run
 
   # run: of the turn. conversation: where the tool acts, nil in the playground. simulated: records
   # without acting (the playground). config: the AgentTools of the version.
@@ -44,10 +48,16 @@ class AutomatoAgents::Tools::Base < Agents::Tool
     input.to_h.values.join(', ')
   end
 
+  # What a call the step output tells as applied (not refused nor invalid), in pt-BR for the
+  # agent instructions (AutomatoAgents::Tools::DoneActions), e.g. "prioridade urgent".
+  def self.done_summary(_output)
+    raise NotImplementedError, "#{name} must implement .done_summary"
+  end
+
   # ai-agents calls it with the arguments of the model, which may miss or add keys.
   def perform(_tool_context, **arguments)
     started_at = Time.current
-    result = call_tool(arguments)
+    result = @simulated || @run.still_served? ? call_tool(arguments) : not_served
     record_step(arguments, trace_output(result), started_at)
     result.message
   rescue StandardError => e
@@ -62,11 +72,12 @@ class AutomatoAgents::Tools::Base < Agents::Tool
     raise NotImplementedError, "#{self.class.name} must implement #call_tool"
   end
 
-  # A text of the account (a label or attribute description, typed in the Chatwoot settings) as
-  # data for a tool description: one line, without brackets that would open a tag of the
-  # instructions (Agents::Builder::NEUTRAL_BRACKETS), and short.
+  def not_served
+    Result.new(status: 'not_served', message: 'Uma pessoa da equipe assumiu a conversa: nada foi aplicado. Não chame mais ferramentas.')
+  end
+
   def account_text(text, max_chars)
-    text.to_s.squish.tr(*AutomatoAgents::Agents::Builder::NEUTRAL_BRACKETS).truncate(max_chars)
+    AutomatoAgents::Tools::AccountText.clean(text, max_chars)
   end
 
   # Chatwoot names the author of the activity messages of a conversation change (e.g. "set the

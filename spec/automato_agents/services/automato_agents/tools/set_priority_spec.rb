@@ -9,6 +9,11 @@ RSpec.describe AutomatoAgents::Tools::SetPriority do
   let(:config) { AutomatoAgents::AgentTools.new('set_priority' => { 'enabled' => true, 'priorities' => %w[urgent high] }) }
   let(:tool) { described_class.new(run: run, conversation: conversation, simulated: false, config: config) }
 
+  before do
+    # the team answers the conversation (Run#still_served?, checked before each action)
+    allow(run).to receive(:still_served?).and_return(true)
+  end
+
   def call_tool(arguments)
     tool.execute(nil, **arguments)
   end
@@ -39,12 +44,17 @@ RSpec.describe AutomatoAgents::Tools::SetPriority do
     )
   end
 
-  it 'records the change in the conversation as made by the team bot' do
+  it 'records the change in the conversation as made by the team bot, restoring the current user' do
+    user = create(:user, account: account)
+    Current.user = user
+
     perform_enqueued_jobs(only: Conversations::ActivityMessageJob) { call_tool(prioridade: 'high') }
 
     activity = conversation.messages.activity.sole
     expect(activity.content).to eq('Clara set the priority to high')
-    expect(Current.user).to be_nil
+    expect(Current.user).to eq(user)
+  ensure
+    Current.reset
   end
 
   it 'sets nothing for a priority out of the list, telling the model the valid ones' do
@@ -80,11 +90,27 @@ RSpec.describe AutomatoAgents::Tools::SetPriority do
   end
 
   it 'restores the current user after an unexpected error, recording it and raising it' do
-    allow(conversation).to receive(:update!).and_raise(ActiveRecord::ActiveRecordError, 'priority write failed')
+    user = create(:user, account: account)
+    Current.user = user
+    allow(conversation).to receive(:update!) do
+      expect(Current.user).to eq(agent_bot)
+      raise ActiveRecord::ActiveRecordError, 'priority write failed'
+    end
 
     expect { call_tool(prioridade: 'high') }.to raise_error(ActiveRecord::ActiveRecordError, 'priority write failed')
 
     expect(last_step.output).to eq('error' => 'ActiveRecord::ActiveRecordError', 'message' => 'priority write failed')
-    expect(Current.user).to be_nil
+    expect(Current.user).to eq(user)
+  ensure
+    Current.reset
+  end
+
+  it 'sets nothing once a person took over the conversation in the middle of the turn' do
+    allow(run).to receive(:still_served?).and_return(false)
+
+    expect(call_tool(prioridade: 'urgent')).to start_with('Uma pessoa da equipe assumiu a conversa')
+
+    expect(conversation.reload.priority).to be_nil
+    expect(last_step.output).to eq('status' => 'not_served')
   end
 end

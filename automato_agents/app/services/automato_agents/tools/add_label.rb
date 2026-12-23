@@ -1,11 +1,12 @@
 # Applies to the conversation one of the labels chosen in the version (AgentTools#labels) that the
 # account still has (a label deleted or renamed since the version was saved is left out), keeping
 # the ones it has, through the Chatwoot model API (Labelable#add_labels, as ActionService#add_label
-# does). A label the conversation already has is not added again. A name out of the list applies
-# nothing, and the model is told which names are valid, so it can try again within the tool rounds
-# of the turn (Agents::Execution::MAX_TOOL_ROUNDS). Without any label left, the tool is not offered.
-# The model gets the description of each label (Label#description) beside its title, so it can
-# tell similar labels apart.
+# does), as the team bot, so the conversation shows the label added by the bot
+# (Base#as_team_bot). A label the conversation already has is not added again. A name out of the
+# list applies nothing, and the model is told which names are valid, so it can try again within
+# the tool rounds of the turn (Agents::Execution::MAX_TOOL_ROUNDS). Without any label left, the
+# tool is not offered. The model gets the description of each label (Label#description) beside
+# its title, so it can tell similar labels apart.
 class AutomatoAgents::Tools::AddLabel < AutomatoAgents::Tools::Base
   NAME = 'aplicar_etiqueta'.freeze
   ARGUMENT = 'etiqueta'.freeze
@@ -13,6 +14,10 @@ class AutomatoAgents::Tools::AddLabel < AutomatoAgents::Tools::Base
   INSTRUCTION = "- #{NAME}: assim que souber o motivo do contato, aplique só a etiqueta que o descreve claramente (normalmente uma), " \
                 'uma vez por motivo; não aplique também as etiquetas apenas parecidas. Não diga ao cliente que aplicou uma etiqueta.'.freeze
   DESCRIPTION_MAX_CHARS = 150
+
+  def self.done_summary(output)
+    "etiqueta #{output['label']}"
+  end
 
   def description
     DESCRIPTION
@@ -42,7 +47,7 @@ class AutomatoAgents::Tools::AddLabel < AutomatoAgents::Tools::Base
     return invalid_label unless labels.include?(label)
     return already_present(label) if !@simulated && @conversation.reload.label_list.include?(label)
 
-    @conversation.add_labels([label]) unless @simulated
+    as_team_bot { @conversation.add_labels([label]) } unless @simulated
     Result.new(status: 'applied', message: "Etiqueta \"#{label}\" aplicada.", details: { label: label })
   end
 

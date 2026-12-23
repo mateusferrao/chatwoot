@@ -2,13 +2,16 @@ require 'rails_helper'
 
 RSpec.describe AutomatoAgents::Tools::AddLabel do
   let(:account) { create(:account) }
-  let(:team) { create(:automato_agents_team, account: account) }
+  let(:agent_bot) { create(:agent_bot, account: account, name: 'Clara') }
+  let(:team) { create(:automato_agents_team, account: account, agent_bot: agent_bot) }
   let(:conversation) { create(:conversation, account: account) }
   let(:run) { AutomatoAgents::Run.create!(account: account, team: team, conversation: conversation, status: 'running', started_at: Time.current) }
   let(:config) { AutomatoAgents::AgentTools.new('add_label' => { 'enabled' => true, 'labels' => %w[acesso pagamento] }) }
   let(:tool) { described_class.new(run: run, conversation: conversation, simulated: false, config: config) }
 
   before do
+    # the team answers the conversation (Run#still_served?, checked before each action)
+    allow(run).to receive(:still_served?).and_return(true)
     create(:label, account: account, title: 'acesso')
     create(:label, account: account, title: 'pagamento')
   end
@@ -66,6 +69,27 @@ RSpec.describe AutomatoAgents::Tools::AddLabel do
     expect(tool_step).to have_attributes(
       name: 'aplicar_etiqueta', input: { 'etiqueta' => 'acesso' }, output: { 'status' => 'applied', 'label' => 'acesso' }, duration_ms: be >= 0
     )
+  end
+
+  it 'records the label in the conversation as added by the team bot, restoring the current user' do
+    user = create(:user, account: account)
+    Current.user = user
+
+    perform_enqueued_jobs(only: Conversations::ActivityMessageJob) { call_tool(etiqueta: 'acesso') }
+
+    expect(conversation.messages.activity.sole.content).to eq('Clara added acesso')
+    expect(Current.user).to eq(user)
+  ensure
+    Current.reset
+  end
+
+  it 'applies nothing once a person took over the conversation in the middle of the turn' do
+    allow(run).to receive(:still_served?).and_return(false)
+
+    expect(call_tool(etiqueta: 'acesso')).to eq('Uma pessoa da equipe assumiu a conversa: nada foi aplicado. Não chame mais ferramentas.')
+
+    expect(conversation.reload.label_list).to be_empty
+    expect(tool_step.output).to eq('status' => 'not_served')
   end
 
   it 'compares the label of the model in lowercase and without surrounding spaces' do

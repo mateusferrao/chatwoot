@@ -21,6 +21,10 @@ class AutomatoAgents::Tools::SetAttribute < AutomatoAgents::Tools::Base
     input.to_h[ATTRIBUTE].to_s
   end
 
+  def self.done_summary(output)
+    "atributo #{output['attribute']} #{OWNER_LABELS.fetch(OWNERS.key(output['owner']))}"
+  end
+
   def description
     DESCRIPTION
   end

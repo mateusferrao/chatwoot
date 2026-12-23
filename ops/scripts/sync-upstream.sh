@@ -28,7 +28,8 @@
 #      Requer Ruby/gems do projeto e Postgres com pgvector. --skip-schema pula esta etapa
 #      (ex.: sem Postgres); aí o db/schema.rb fica para resolver à mão.
 #   6. Atualiza ops/UPSTREAM_VERSION e, sem conflitos restantes, cria o commit.
-#   7. Imprime o checklist de revisão (schema, migrations, .env.example, workflows novos...).
+#   7. Imprime o checklist de revisão (schema, arquivos copiados pelo fork que mudaram
+#      (ops/upstream-sync/copied-paths.txt), migrations, .env.example, workflows novos...).
 #
 # Saídas: 0 = merge commitado; 2 = conflitos para resolver à mão; 3 = falha ao regenerar o
 # db/schema.rb (merge em andamento, sem commit).
@@ -88,6 +89,7 @@ removed_list="ops/upstream-sync/removed-paths.txt"
 ours_list="ops/upstream-sync/ours-paths.txt"
 theirs_list="ops/upstream-sync/theirs-paths.txt"
 shared_list="ops/upstream-sync/shared-paths.txt"
+copied_list="ops/upstream-sync/copied-paths.txt"
 version_file="ops/UPSTREAM_VERSION"
 schema_file="db/schema.rb"
 
@@ -297,6 +299,14 @@ while IFS= read -r entry; do
   git diff --name-only "$current_version" "$TAG" -- "$entry" | sed 's/^/   /' || true
 done < <(read_list "$shared_list")
 echo
+if [[ -f "$copied_list" ]]; then
+  echo "-- Arquivos do upstream que o fork copiou e que o upstream alterou (ops/upstream-sync/copied-paths.txt):"
+  echo "   revise a cópia indicada no comentário da lista e traga o que mudou no original."
+  while IFS= read -r entry; do
+    git diff --name-only "$current_version" "$TAG" -- "$entry" | sed 's/^/   /' || true
+  done < <(read_list "$copied_list")
+  echo
+fi
 echo "-- Migrations novas (rodam no deploy via db:chatwoot_prepare):"
 git diff --name-only "$current_version" "$TAG" -- db/migrate | sed 's/^/   /' || true
 echo

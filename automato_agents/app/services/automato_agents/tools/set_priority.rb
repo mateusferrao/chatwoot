@@ -11,6 +11,10 @@ class AutomatoAgents::Tools::SetPriority < AutomatoAgents::Tools::Base
   INSTRUCTION = "- #{NAME}: defina a prioridade da conversa quando as instruções pedirem. " \
                 'Não diga ao cliente que definiu uma prioridade.'.freeze
 
+  def self.done_summary(output)
+    "prioridade #{output['priority']}"
+  end
+
   def description
     DESCRIPTION
   end

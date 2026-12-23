@@ -1772,6 +1772,8 @@ RSpec.describe AutomatoAgents::Turn do
       end
 
       it 'applies a note and a priority called in two rounds, as the team bot, and answers the customer' do
+        user = create(:user, account: account)
+        Current.user = user
         answer_with_note_and_priority
         perform_enqueued_jobs(only: Conversations::ActivityMessageJob)
 
@@ -1781,7 +1783,44 @@ RSpec.describe AutomatoAgents::Turn do
         expect(bot_replies.where(private: false).map(&:content)).to eq([agent_reply])
         tools = JSON.parse(a_list_of_requests.first.body)['tools'].map { |tool| tool.dig('function', 'name') }
         expect(tools).to eq(%w[escrever_nota_interna definir_prioridade])
-        expect(Current.user).to be_nil
+        expect(Current.user).to eq(user)
+      ensure
+        Current.reset
+      end
+
+      it 'tells the agent of the next turn, as data, the actions it already did in the conversation' do
+        answer_with_note_and_priority
+        expect(instructions_sent_to_model(a_list_of_requests.first)).not_to include('<acoes_feitas>')
+
+        deliver('E qual é o prazo?')
+        run_scheduled_turns
+
+        instructions = instructions_sent_to_model(a_list_of_requests.last)
+        expect(instructions).to include(
+          "#{AutomatoAgents::Agents::Builder::DONE_ACTIONS_RULE}\n#{AutomatoAgents::Agents::Builder::DONE_ACTIONS_HEADER}\n" \
+          "<acoes_feitas>\n- nota interna escrita\n- prioridade urgent\n</acoes_feitas>"
+        )
+      end
+
+      it 'applies nothing once a person answers the customer in the middle of the turn, and stays silent' do
+        human = create(:user, account: account)
+        stub_request(:post, completions_url).to_return(
+          lambda do |_request|
+            create(:message, account: account, inbox: inbox, conversation: conversation, message_type: :outgoing, sender: human,
+                             content: 'Oi, sou a Bia')
+            call_response('escrever_nota_interna', nota: note)
+          end,
+          json_response
+        )
+
+        deliver('Quero o reembolso')
+        run_scheduled_turns
+
+        expect(conversation.messages.where(private: true)).to be_empty
+        run = AutomatoAgents::Run.sole
+        expect(run.steps.where(kind: 'tool_call').sole.output).to eq('status' => 'not_served')
+        expect(run).to have_attributes(status: 'failed', error_class: 'AutomatoAgents::Turn::NoLongerServedError')
+        expect(bot_replies.where(private: false)).to be_empty
       end
 
       it 'records each call of the two rounds in order and each request in the ledger' do

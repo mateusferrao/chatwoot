@@ -12,6 +12,11 @@ RSpec.describe AutomatoAgents::Tools::PrivateNote do
   let(:tool) { described_class.new(run: run, conversation: conversation, simulated: false, config: config) }
   let(:note) { "E-mail: ana@exemplo.com\nMotivo: reembolso\nResumo: pediu o reembolso da compra de ontem." }
 
+  before do
+    # the team answers the conversation (Run#still_served?, checked before each action)
+    allow(run).to receive(:still_served?).and_return(true)
+  end
+
   def call_tool(arguments)
     tool.execute(nil, **arguments)
   end
@@ -57,6 +62,47 @@ RSpec.describe AutomatoAgents::Tools::PrivateNote do
     expect(conversation.messages.where(private: true).sole.source_id).to be_nil
   end
 
+  describe 'mentions' do
+    let(:admin) { create(:user, account: account, role: :administrator, name: 'Admin') }
+    let(:chatwoot_team) { create(:team, account: account) }
+
+    before do
+      create(:team_member, team: chatwoot_team, user: admin)
+    end
+
+    def write_and_dispatch(&)
+      perform_enqueued_jobs(only: EventDispatcherJob, &)
+    end
+
+    it 'cannot mention a user or a team: no notification and no participant' do
+      text = "Cliente pediu: [@Admin](mention://user/#{admin.id}/Admin) e [@Time](MENTION://team/#{chatwoot_team.id}/Time)"
+
+      write_and_dispatch { call_tool(nota: text) }
+
+      note = conversation.messages.where(private: true).sole
+      expect(note.content).to eq("Cliente pediu: [@Admin](mention: //user/#{admin.id}/Admin) e [@Time](mention: //team/#{chatwoot_team.id}/Time)")
+      expect(Notification.where(notification_type: 'conversation_mention')).to be_empty
+      expect(conversation.conversation_participants).to be_empty
+    end
+
+    it 'cannot bring a mention in through Liquid, from a contact name the customer typed' do
+      conversation.contact.update!(name: "(mention://user/#{admin.id}/Admin)")
+
+      write_and_dispatch { call_tool(nota: 'Contato: {{contact.name}}') }
+
+      expect(conversation.messages.where(private: true).sole.content).to eq('Contato: contact.name')
+      expect(Notification.where(notification_type: 'conversation_mention')).to be_empty
+    end
+
+    it 'leaves the mentions of a note written by a person working, as a control' do
+      write_and_dispatch do
+        Messages::MessageBuilder.new(admin, conversation, { content: "[@Admin](mention://user/#{admin.id}/Admin)", private: true }).perform
+      end
+
+      expect(conversation.conversation_participants.pluck(:user_id)).to eq([admin.id])
+    end
+  end
+
   it 'writes nothing for a blank note or one over the limit, telling the model why' do
     long_note = 'a' * (described_class::MAX_CHARS + 1)
 
@@ -72,6 +118,15 @@ RSpec.describe AutomatoAgents::Tools::PrivateNote do
     call_tool(nota: 'a' * described_class::MAX_CHARS)
 
     expect(conversation.messages.sole.content.length).to eq(described_class::MAX_CHARS)
+  end
+
+  it 'writes nothing once a person took over the conversation in the middle of the turn' do
+    allow(run).to receive(:still_served?).and_return(false)
+
+    expect(call_tool(nota: note)).to start_with('Uma pessoa da equipe assumiu a conversa')
+
+    expect(conversation.messages).to be_empty
+    expect(tool_step.output).to eq('status' => 'not_served')
   end
 
   context 'when simulated (the playground)' do
